@@ -11,8 +11,8 @@
   "require": {
     "php": "^8.2",
     "statamic/cms": "^6.0",
-    "goldnead/statamic-payments": "^1.33",
-    "goldnead/statamic-products": "^1.19"
+    "goldnead/statamic-payments": "^1.34",
+    "goldnead/statamic-products": "^1.20.1"
   },
   "require-dev": {
     "larastan/larastan": "^3.0",
