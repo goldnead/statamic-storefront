@@ -1,0 +1,56 @@
+{
+  "name": "goldnead/statamic-storefront",
+  "description": "A storefront for physical and digital products in Statamic.",
+  "type": "statamic-addon",
+  "license": "proprietary",
+  "authors": [
+    {
+      "name": "Adrian Goldner"
+    }
+  ],
+  "require": {
+    "php": "^8.2",
+    "statamic/cms": "^6.0",
+    "goldnead/statamic-payments": "^1.25",
+    "goldnead/statamic-products": "^1.18"
+  },
+  "require-dev": {
+    "larastan/larastan": "^3.0",
+    "laravel/pint": "^1.18",
+    "orchestra/testbench": "^10.0 || ^11.0",
+    "phpunit/phpunit": "^11.0 || ^12.0",
+    "goldnead/statamic-webhook-manager": "^2.9"
+  },
+  "suggest": {
+    "goldnead/statamic-offers": "Apply offers at checkout.",
+    "goldnead/statamic-invoices": "Issue invoices for orders.",
+    "goldnead/statamic-email-templates": "Customize order emails.",
+    "goldnead/statamic-notifications": "Notify staff about orders.",
+    "goldnead/statamic-insights": "Show store metrics in Insights."
+  },
+  "autoload": {
+    "psr-4": {
+      "Goldnead\\StatamicStorefront\\": "src"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Goldnead\\StatamicStorefront\\Tests\\": "tests"
+    }
+  },
+  "extra": {
+    "statamic": {
+      "name": "Statamic Storefront",
+      "description": "A storefront for physical and digital products in Statamic.",
+      "developer-url": "https://adriangoldner.dev",
+      "slug": "storefront"
+    },
+    "laravel": {
+      "providers": [
+        "Goldnead\\StatamicStorefront\\ServiceProvider"
+      ]
+    }
+  },
+  "minimum-stability": "stable",
+  "prefer-stable": true
+}
