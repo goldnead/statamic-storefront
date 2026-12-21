@@ -4,6 +4,7 @@ namespace Goldnead\StatamicStorefront\Tags;
 
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Support\Products;
+use Goldnead\StatamicStorefront\Support\ShippingRates;
 use Statamic\Tags\Tags;
 
 class ShopTags extends Tags
@@ -18,6 +19,13 @@ class ShopTags extends Tags
     public function cartCount(): int
     {
         return app(Cart::class)->view()['count'];
+    }
+
+    public function shippingMethods()
+    {
+        $methods = app(ShippingRates::class)->forCart(app(Cart::class), (string) $this->params->get('country', ''));
+
+        return $methods ? $this->parseLoop($methods) : $this->parseNoResults();
     }
 
     public function product()
