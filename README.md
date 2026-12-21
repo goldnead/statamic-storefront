@@ -194,9 +194,9 @@ templates. The fallback Blade view is `statamic-storefront::mail.order`.
 ## Orders in the Control Panel
 
 Run `php8.3 artisan migrate` and grant staff `manage storefront orders` alongside
-CP access. Open **Utilities → Orders** at `/cp/utilities/orders`. The default
-**Open** filter shows paid and packed orders. Select a status or **All** to
-find completed orders. Search by buyer name, email or tracking number.
+CP access. Open **Utilities → Orders** at `/cp/utilities/orders`. **All** includes every
+status, including shipped and cancelled orders. Choose **Open** to see only
+paid and packed orders. Search by buyer name, email or tracking number.
 The payment link opens the detail page in Payments, which requires its own access.
 
 On `PaymentPaid`, each Storefront payment with physical cart items creates one
@@ -226,6 +226,23 @@ Listen for `Goldnead\StatamicStorefront\Events\OrderPacked` and
 `Goldnead\StatamicStorefront\Events\OrderShipped` after commit. Both expose
 `$event->order`. Webhook Manager registers `storefront.order_packed` and
 `storefront.order_shipped` when installed.
+
+### Delivery notes and packing lists
+
+In **Utilities → Orders**, choose **Delivery note** from a row menu to open
+a printable A4 page in a new tab. Set `storefront.shop_name` to override the
+sender name from `app.name`. The note uses the shipping address saved with the
+payment, falling back to the billing name and email. It shows the order number,
+date, physical items, variants, SKUs and quantities. Prices and fees are omitted.
+
+Select rows and use **Packing list** in the header to print exactly those
+orders across statuses. **Packing list (all paid orders)** always lists all
+paid orders for the current brand. Each SKU shows its total quantity and
+distinct order count, followed by a list of order numbers and buyers.
+
+Use **Print** for either document. **Mark all as packed** records the change
+for listed orders still paid and skips the rest. The same selection reopens
+with the number changed. Printing alone leaves statuses unchanged.
 
 ## Development
 
