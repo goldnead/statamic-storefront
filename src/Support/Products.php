@@ -50,7 +50,7 @@ class Products
         return [
             'handle' => $handle, 'name' => $entry['name'], 'amount_cent' => $entry['amount_cent'],
             'currency' => $entry['currency'], 'amount' => self::format($entry['amount_cent'], $entry['currency']),
-            'available' => $available, 'sold_out' => $available === 0, 'gpsr' => $entry['gpsr'] ?? [],
+            'available' => $available, 'sold_out' => $available === 0, 'digital' => $entry['digital'] ?? false, 'gpsr' => $entry['gpsr'] ?? [],
         ];
     }
 

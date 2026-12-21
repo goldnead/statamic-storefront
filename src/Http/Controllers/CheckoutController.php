@@ -1,0 +1,117 @@
+<?php
+
+namespace Goldnead\StatamicStorefront\Http\Controllers;
+
+use Goldnead\StatamicPayments\Support\Checkout;
+use Goldnead\StatamicStorefront\Support\Cart;
+use Goldnead\StatamicStorefront\Support\Products;
+use Goldnead\StatamicStorefront\Support\ShippingRates;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use Throwable;
+
+class CheckoutController
+{
+    public function __invoke(Request $request, Cart $cart, ShippingRates $rates, Checkout $checkout): RedirectResponse
+    {
+        $response = Cache::lock('storefront:checkout:'.$cart->currentId(), 30)
+            ->get(fn () => $this->start($request, $cart, $rates, $checkout));
+
+        if (! $response) {
+            throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.busy')]);
+        }
+
+        return $response;
+    }
+
+    private function start(Request $request, Cart $cart, ShippingRates $rates, Checkout $checkout): RedirectResponse
+    {
+        $id = $cart->currentId();
+        $view = $cart->view();
+        $products = array_column($view['lines'], 'quantity', 'handle');
+        // Payments interprets any integer key as a list index, not a handle.
+        if (! $id || ! $products || $view['unavailable'] || array_filter(array_keys($products), 'is_int') !== []) {
+            throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.check_cart')]);
+        }
+
+        $data = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'different_shipping' => ['sometimes', 'boolean'],
+            'shipping_method' => ['required', 'string', 'max:191'],
+            'shipping_quote' => ['required', 'integer', 'min:0'],
+            'consent' => $view['requires_consent'] ? ['required', 'boolean', 'accepted'] : ['sometimes', 'boolean'],
+        ] + $this->addressRules('billing'));
+
+        $billing = $data['billing'];
+        $billing['country'] = strtoupper($billing['country']);
+        $method = $data['shipping_method'];
+        $address = $billing;
+
+        // Only German rates can be configured for collection. Ignore stale delivery inputs there.
+        $pickup = $billing['country'] === 'DE'
+            && (collect($rates->methods('DE'))->firstWhere('handle', $method)['pickup'] ?? false);
+        if (! $pickup && $request->boolean('different_shipping')) {
+            $address = $request->validate($this->addressRules('shipping'))['shipping'];
+        }
+
+        $shipping = $rates->quote($cart, $address['country'], $method);
+        if (! $shipping || $cart->view() !== $view) {
+            throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.check_cart')]);
+        }
+
+        if ($shipping->amountCent !== (int) $data['shipping_quote']) {
+            throw ValidationException::withMessages(['shipping_quote' => __('storefront::messages.checkout.shipping_changed', [
+                'amount' => Products::format($shipping->amountCent, $view['lines'][0]['currency']),
+            ])]);
+        }
+
+        $buyer = ['email' => $data['email'], 'name' => $billing['name'] ?? $billing['company'], 'country' => $billing['country']];
+        $details = ['meta' => [
+            'address' => $billing,
+            'storefront_cart_lines' => $products,
+            'storefront_cart_id' => $id,
+            'storefront_locale' => app()->getLocale(),
+        ]];
+        if ($shipping->requiresAddress) {
+            $details['shipping_address'] = $address;
+        }
+        if ($view['requires_consent']) {
+            $details['consent_at'] = now();
+            $details['consent_text'] = __('storefront::messages.checkout.consent');
+        }
+
+        try {
+            $result = $checkout->start($products, $buyer, details: $details, shipping: $shipping);
+        } catch (InvalidArgumentException $exception) {
+            report($exception);
+            $result = null;
+        } catch (Throwable $exception) {
+            report($exception);
+            throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.unavailable')]);
+        }
+        if (! $result) {
+            throw ValidationException::withMessages(['checkout' => $checkout->refusal() ?? __('storefront::messages.checkout.refused')]);
+        }
+
+        return redirect()->away($result->checkoutUrl);
+    }
+
+    private function addressRules(string $key): array
+    {
+        $text = ['string', 'not_regex:/[\p{Cc}\p{Zl}\p{Zp}]/u'];
+
+        return [
+            $key => ['required', 'array:name,company,line1,line2,postal_code,city,country'],
+            "$key.name" => ["required_without:$key.company", 'nullable', ...$text, 'max:100'],
+            "$key.company" => ["required_without:$key.name", 'nullable', ...$text, 'max:100'],
+            "$key.line1" => ['required', ...$text, 'max:191'],
+            "$key.line2" => ['nullable', ...$text, 'max:191'],
+            "$key.postal_code" => ['required', ...$text, 'max:20'],
+            "$key.city" => ['required', ...$text, 'max:100'],
+            "$key.country" => ['required', 'string', 'regex:/^[a-zA-Z]{2}$/D'],
+        ];
+    }
+}
