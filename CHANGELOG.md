@@ -21,6 +21,8 @@
 
 ### Added
 
+- Show open shipments, days to ship and shipping revenue in the Shop group when Statamic Insights is installed.
+
 - Manage physical orders in the Control Panel with a status filter, payment links, tracking details and a history of status changes.
 - Queue shipping notices with optional Email Templates support and a Payments log entry. Expose packing and shipping events to Webhook Manager.
 

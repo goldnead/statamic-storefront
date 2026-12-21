@@ -227,6 +227,16 @@ Listen for `Goldnead\StatamicStorefront\Events\OrderPacked` and
 `$event->order`. Webhook Manager registers `storefront.order_packed` and
 `storefront.order_shipped` when installed.
 
+## Shipping metrics in Insights
+
+With Statamic Insights installed, the **Shop** group offers three metrics.
+
+- **Open shipments** (`shop.open_shipments`) counts orders currently marked `paid` or `packed`. It ignores the date range and has no historical series.
+- **Days to ship** (`shop.days_to_ship`) averages elapsed days for orders shipped during the selected period, rounded to one decimal. The clock starts at payment or, if that timestamp is missing, at order creation. An empty period has no average.
+- **Shipping revenue** (`shop.shipping_revenue`) sums shipping lines for payments marked `paid` during the selected period with a matching, non-cancelled order. It uses the selected currency or the Payments default and reports amounts in minor units.
+
+Insights is optional. If the orders migration is pending, the metrics report themselves unavailable and return zero when queried directly.
+
 ## Development
 
 Run `php8.3 -d memory_limit=-1 vendor/bin/phpunit` with SQLite enabled.

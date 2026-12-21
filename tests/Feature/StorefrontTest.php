@@ -2,11 +2,25 @@
 
 namespace Goldnead\StatamicStorefront\Tests\Feature;
 
+use Goldnead\StatamicInsights\Facades\Insights;
+use Goldnead\StatamicStorefront\Integrations\Insights\OpenShipments;
 use Goldnead\StatamicStorefront\ServiceProvider;
 use Goldnead\StatamicStorefront\Tests\TestCase;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 class StorefrontTest extends TestCase
 {
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_provider_boots_without_insights(): void
+    {
+        $this->assertFalse(class_exists(Insights::class));
+        $this->assertTrue($this->app->isBooted());
+        $this->assertInstanceOf(ServiceProvider::class, $this->app->getProvider(ServiceProvider::class));
+        $this->assertFalse(class_exists(OpenShipments::class, false));
+    }
+
     public function test_provider_loads_and_merges_storefront_config(): void
     {
         $this->assertInstanceOf(ServiceProvider::class, $this->app->getProvider(ServiceProvider::class));
