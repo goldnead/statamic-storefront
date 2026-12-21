@@ -54,6 +54,7 @@ class OrdersTest extends TestCase
         $this->getJson(cp_route('utilities.orders'), ['X-Inertia' => 'true'])
             ->assertOk()->assertJsonPath('component', 'storefront::Orders')
             ->assertJsonPath('props.listingUrl', cp_route('utilities.orders'))
+            ->assertJsonPath('props.packingListUrl', cp_route('utilities.orders.packing-list'))
             ->assertJsonPath('props.actionUrl', cp_route('utilities.orders.actions'))
             ->assertJsonFragment(['handle' => 'storefront_order_status']);
     }
@@ -100,12 +101,15 @@ class OrdersTest extends TestCase
             ->assertJsonPath('data.0.buyer', 'Eva Muster')->assertJsonPath('data.0.total', '57,90 EUR')
             ->assertJsonPath('data.0.paymentUrl', cp_route('utilities.index').'/payments/'.$order->payment_id);
 
+        $open = base64_encode(json_encode(['storefront_order_status' => ['status' => 'open']]));
+        $url .= '?'.http_build_query(['filters' => $open]);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.status', 'paid');
         $order->transition('packed');
         $this->getJson($url)->assertOk()->assertJsonPath('data.0.status', 'packed');
         $order->transition('shipped');
         $this->getJson($url)->assertOk()->assertJsonCount(0, 'data');
         $filters = base64_encode(json_encode(['storefront_order_status' => ['status' => 'shipped']]));
-        $this->getJson($url.'?'.http_build_query(compact('filters')))->assertOk()->assertJsonPath('data.0.status', 'shipped');
+        $this->getJson(cp_route('utilities.orders', compact('filters')))->assertOk()->assertJsonPath('data.0.status', 'shipped');
     }
 
     public function test_payment_without_storefront_metadata_is_ignored(): void
@@ -128,6 +132,9 @@ class OrdersTest extends TestCase
     {
         $order = $this->paid();
         $this->editor(false);
+        $this->get(cp_route('utilities.orders.delivery-note', ['order' => $order->id]))->assertForbidden();
+        $this->get(cp_route('utilities.orders.packing-list'))->assertForbidden();
+        $this->post(cp_route('utilities.orders.packing-list.pack'), ['ids' => [$order->id]])->assertForbidden();
         $this->get(cp_route('utilities.orders'))->assertForbidden();
         $this->getJson(cp_route('utilities.orders'))->assertForbidden();
         $this->postJson(cp_route('utilities.orders.actions.list'), ['selections' => [$order->id]])->assertForbidden();
@@ -160,6 +167,9 @@ class OrdersTest extends TestCase
         });
         $this->editor();
         $this->getJson(cp_route('utilities.orders'))->assertOk()->assertJsonCount(0, 'data');
+        $this->get(cp_route('utilities.orders.delivery-note', ['order' => $order->id]))->assertNotFound();
+        $this->get(cp_route('utilities.orders.packing-list', ['ids' => [$order->id]]))->assertOk()->assertDontSee('Eva Muster');
+        $this->post(cp_route('utilities.orders.packing-list.pack'), ['ids' => [$order->id]])->assertRedirect();
         $this->postJson(cp_route('utilities.orders.actions'), ['action' => 'pack_order', 'selections' => [$order->id]])->assertNotFound();
         $this->assertSame('paid', $order->refresh()->status);
     }
@@ -400,6 +410,95 @@ class OrdersTest extends TestCase
             $this->assertNotNull($manager->triggers()->get($handle));
             Event::assertDispatched(TriggerDetected::class, fn ($event) => $event->trigger->triggerHandle === $handle
                 && $event->trigger->payload['order_id'] === $order->id);
+        }
+    }
+
+    private function duplicateOrder(Order $order): Order
+    {
+        $payment = $order->payment->replicate(['provider_id', 'checkout_key']);
+        $payment->provider_id = 'fake-2';
+        $payment->name = 'Tom Test';
+        $payment->save();
+        foreach ($order->payment->items as $item) {
+            $payment->items()->save($item->replicate());
+        }
+
+        return Order::create(['payment_id' => $payment->id]);
+    }
+
+    public function test_delivery_note_prints_physical_lines_and_address_without_prices(): void
+    {
+        $order = $this->paid();
+        $this->editor();
+        config(['storefront.shop_name' => 'Shop Test']);
+        $url = cp_route('utilities.orders.delivery-note', ['order' => $order->id]);
+        $this->getJson(cp_route('utilities.orders'))->assertJsonPath('data.0.deliveryNoteUrl', $url);
+        $order->payment->items()->where('kind', 'shipping')->update(['name' => 'Shipping fee']);
+        $this->get($url)->assertOk()->assertSeeText(['Shop Test', 'Leo Muster', 'Gasse 2', 'Haus B', '1010 Wien', 'AT',
+            'Lieferschein #'.$order->id, $order->created_at->format('d.m.Y'), 'shirt-m', 'Shirt (m)'])
+            ->assertSeeInOrder(['<td>cd</td>', '<td>Music</td>', '<td class="number">2</td>'], false)
+            ->assertDontSee(['Shipping fee', '15,00', '18,00', '30,00', '9,90', '57,90', '1500', '1800', '3000', 'EUR', '€', '$'])
+            ->assertSee(['window.print()', '@media print', 'A4']);
+    }
+
+    public function test_documents_exclude_digital_lines_and_note_falls_back_to_buyer(): void
+    {
+        $order = $this->paid();
+        $order->payment->update(['meta' => array_diff_key($order->payment->meta, ['shipping_address' => true])]);
+        $order->payment->items()->where('product', 'cd')->update(['meta' => json_encode(['digital' => true])]);
+        $this->editor();
+        $this->get(cp_route('utilities.orders.delivery-note', ['order' => $order->id]))
+            ->assertOk()->assertSeeText([config('app.name'), 'Eva Muster', 'buyer@example.org', 'shirt-m'])->assertDontSee('Music');
+        $this->get(cp_route('utilities.orders.packing-list'))->assertOk()->assertDontSee('Music');
+    }
+
+    public function test_packing_list_totals_by_sku_counts_orders_and_defaults_to_paid(): void
+    {
+        $order = $this->paid();
+        $second = $this->duplicateOrder($order);
+        $second->transition('packed');
+        $this->editor();
+        $this->get(cp_route('utilities.orders.packing-list'))->assertOk()->assertSee('Eva Muster')->assertDontSee('Tom Test');
+        $this->get(cp_route('utilities.orders.packing-list', ['ids' => [$second->id]]))
+            ->assertOk()->assertSee('Tom Test')->assertDontSee('Eva Muster');
+        $this->get(cp_route('utilities.orders.packing-list', ['ids' => [$order->id, $second->id]]))
+            ->assertOk()->assertSee(['Eva Muster', 'Tom Test', 'Alle als verpackt markieren'])
+            ->assertSee('name="_token"', false)
+            ->assertViewHas('rows', fn ($rows) => count($rows) === 2 && $rows['cd']['quantity'] === 4
+                && count($rows['cd']['orders']) === 2 && $rows['shirt-m']['quantity'] === 2)
+            ->assertSeeInOrder(['<td>cd</td>', '<td>Music</td>', '<td class="number">4</td>', '<td class="number">2</td>'], false);
+    }
+
+    public function test_pack_skips_shipped_and_logs_paid_transition_once(): void
+    {
+        $order = $this->paid();
+        $second = $this->duplicateOrder($order);
+        $second->transition('shipped');
+        $this->editor();
+        $ids = ['ids' => [$order->id, $second->id]];
+        $url = cp_route('utilities.orders.packing-list.pack');
+        $this->postJson($url)->assertUnprocessable();
+        $this->post($url, $ids)->assertRedirect(cp_route('utilities.orders.packing-list', $ids))
+            ->assertSessionHas('packed_message', 'Als verpackt markiert: 1');
+        $this->get(cp_route('utilities.orders.packing-list', $ids))->assertOk()
+            ->assertSeeText(['Als verpackt markiert: 1', 'Eva Muster', 'Tom Test'])->assertDontSee('Alle als verpackt markieren');
+        $this->post($url, $ids)->assertSessionHas('packed_message', 'Als verpackt markiert: 0');
+        $this->assertSame('packed', $order->refresh()->status);
+        $this->assertSame('shipped', $second->refresh()->status);
+        $this->assertDatabaseCount('shop_order_events', 2);
+        $this->assertDatabaseHas('shop_order_events', ['order_id' => $order->id, 'from' => 'paid', 'to' => 'packed', 'user_id' => 'editor']);
+    }
+
+    public function test_all_tab_includes_shipped_and_cancelled_without_a_filter(): void
+    {
+        $order = $this->paid();
+        $this->duplicateOrder($order)->transition('cancelled');
+        $order->transition('shipped');
+        $this->editor();
+        foreach ([[], ['storefront_order_status' => ['status' => 'all']]] as $filters) {
+            $url = cp_route('utilities.orders', ['filters' => base64_encode(json_encode($filters))]);
+            $this->getJson($url)->assertOk()->assertJsonCount(2, 'data')
+                ->assertJsonFragment(['status' => 'shipped'])->assertJsonFragment(['status' => 'cancelled']);
         }
     }
 }

@@ -1,6 +1,19 @@
 <?php
 
 return [
+    'delivery_note' => 'Lieferschein',
+    'packing_list' => 'Packliste',
+    'all_paid' => 'Packliste (alle bezahlten)',
+    'print' => 'Drucken',
+    'pack_all' => 'Alle als verpackt markieren',
+    'packed_count' => 'Als verpackt markiert: :count',
+    'order' => 'Bestellung',
+    'order_date' => 'Bestelldatum',
+    'sku' => 'SKU',
+    'product' => 'Artikel und Variante',
+    'quantity' => 'Menge',
+    'total_quantity' => 'Menge gesamt',
+    'empty' => 'Keine Bestellungen gefunden.',
     'setup' => 'Bitte führe die Datenbankmigrationen für Bestellungen aus.',
     'title' => 'Bestellungen',
     'description' => 'Bestellungen verpacken, verschicken oder stornieren.',

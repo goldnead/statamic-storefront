@@ -31,6 +31,7 @@ class OrdersCollection extends ResourceCollection
                 'label' => __('storefront::orders.'.$order->status),
                 'tracking_number' => $order->tracking_number,
                 'payment' => $order->payment_id,
+                'deliveryNoteUrl' => cp_route('utilities.orders.delivery-note', ['order' => $order->id]),
                 'paymentUrl' => cp_route('utilities.index').'/payments/'.$order->payment_id,
             ];
         })->all();

@@ -29,6 +29,10 @@ class OrdersController extends CpController
             return Inertia::render('storefront::Orders', [
                 'setup' => $ready ? null : __('storefront::orders.setup'),
                 'title' => __('storefront::orders.title'),
+                'deliveryNote' => __('storefront::orders.delivery_note'),
+                'packingList' => __('storefront::orders.packing_list'),
+                'allPaid' => __('storefront::orders.all_paid'),
+                'packingListUrl' => cp_route('utilities.orders.packing-list'),
                 'listingUrl' => cp_route('utilities.orders'),
                 'actionUrl' => cp_route('utilities.orders.actions'),
                 'filters' => Scope::filters('storefront-orders', ['scope' => 'storefront-orders']),

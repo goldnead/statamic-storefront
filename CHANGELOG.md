@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Show every order status in the All tab. Open still filters to paid and packed orders.
+
 - Queue shipping notices inside each order transaction. Roll back failed updates, continue bulk actions and report the failure count. Dispatch events after commit.
 - Limit both order mail jobs to 60 seconds and record suppressed mail as failed without retrying.
 - Show available actions on each order row and keep cart cleanup and confirmations running when the orders table is missing.
@@ -20,6 +22,8 @@
 - Reject additions in a different currency and exclude incompatible lines from totals.
 
 ### Added
+
+- Print price-free A4 delivery notes and SKU totals for selected or paid orders. Mark paid orders as packed from the packing list.
 
 - Manage physical orders in the Control Panel with a status filter, payment links, tracking details and a history of status changes.
 - Queue shipping notices with optional Email Templates support and a Payments log entry. Expose packing and shipping events to Webhook Manager.
