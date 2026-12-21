@@ -29,6 +29,7 @@ class OrdersController extends CpController
             return Inertia::render('storefront::Orders', [
                 'setup' => $ready ? null : __('storefront::orders.setup'),
                 'title' => __('storefront::orders.title'),
+                'returns' => __('storefront::returns'),
                 'deliveryNote' => __('storefront::orders.delivery_note'),
                 'packingList' => __('storefront::orders.packing_list'),
                 'allPaid' => __('storefront::orders.all_paid'),

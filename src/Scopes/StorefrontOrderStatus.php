@@ -22,7 +22,7 @@ class StorefrontOrderStatus extends Filter
     public function fieldItems()
     {
         $options = [];
-        foreach (['open', 'paid', 'packed', 'shipped', 'cancelled', 'all'] as $status) {
+        foreach (['open', 'paid', 'packed', 'shipped', 'partially_returned', 'returned', 'cancelled', 'all'] as $status) {
             $options[$status] = __('storefront::orders.'.$status);
         }
 
@@ -33,7 +33,7 @@ class StorefrontOrderStatus extends Filter
     public function apply($query, $values)
     {
         $status = $values['status'] ?? null;
-        if (in_array($status, ['paid', 'packed', 'shipped', 'cancelled'], true)) {
+        if (in_array($status, ['paid', 'packed', 'shipped', 'partially_returned', 'returned', 'cancelled'], true)) {
             $query->where('status', $status);
         } elseif ($status === 'open') {
             $query->whereIn('status', ['paid', 'packed']);

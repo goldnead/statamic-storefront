@@ -208,7 +208,8 @@ actor and time in `shop_order_events`.
 | --- | --- |
 | Paid | Packed, Shipped, Cancelled |
 | Packed | Shipped, Cancelled |
-| Shipped or Cancelled | None |
+| Shipped or Partially returned | Record return |
+| Returned or Cancelled | None |
 
 Cancellation only changes order status. Issue refunds separately in Payments.
 When shipping, optionally enter a carrier, tracking number and HTTP or HTTPS URL.
@@ -226,6 +227,42 @@ Listen for `Goldnead\StatamicStorefront\Events\OrderPacked` and
 `Goldnead\StatamicStorefront\Events\OrderShipped` after commit. Both expose
 `$event->order`. Webhook Manager registers `storefront.order_packed` and
 `storefront.order_shipped` when installed.
+
+### Returns
+
+Run the migrations for `shop_returns` and `shop_return_lines`. Until then the
+return action stays hidden and shipping remains available. A confirmed Payments
+withdrawal announces a return once for a shipped or partially returned order.
+
+In **Utilities → Orders**, choose **Record return** from the row menu. This
+requires `manage storefront orders`. Enter quantities for physical items,
+mark resellable goods and optionally add an internal note. **Confirm receipt**
+rechecks remaining quantities under an order lock and uses the oldest open
+announcement or creates a new return. The order becomes `partially_returned`
+or `returned`. Repeating a submission with the same form UUID reuses the receipt.
+After commit, resellable quantities are capped at the stock actually deducted
+for that payment and SKU, less earlier restocks. Each line records the quantity
+restocked. Zero means no movement and null means processing is incomplete.
+Check the application log for failed restocks. Damaged goods remain recorded
+in the return lines without a stock movement.
+
+Refund preparation is on by default. Review the amount and choose **Issue
+refund** to submit only those items and quantities to Payments. Shipping costs
+can be refunded manually in Payments. A failed preview or refund leaves the
+receipt intact. Check Payments before retrying. Invoices processes the
+itemized refund through the existing Payments event.
+
+Each receipt queues a notice in the checkout language. The Payments log uses
+`storefront_return_received` with the return ID as reference to deduplicate
+retries. The optional Email Templates slug is the same and receives
+`{{ items }}`. The `Goldnead\StatamicStorefront\Events\ReturnReceived` event
+exposes `$event->return`. Webhook Manager registers `storefront.return_received`.
+
+#### Known limits for return notices
+
+A crash after SMTP accepts a message but before the log entry is saved can
+cause duplicate mail on retry. If queue submission fails, the error is
+reported and the receipt stays saved. No job is queued for automatic retry.
 
 ### Delivery notes and packing lists
 
@@ -246,13 +283,14 @@ with the number changed. Printing alone leaves statuses unchanged.
 
 ## Shipping metrics in Insights
 
-With Statamic Insights installed, the **Shop** group offers three metrics.
+With Statamic Insights installed, the **Shop** group offers four metrics.
 
 - **Open shipments** (`shop.open_shipments`) counts orders paid by the end of the period and still awaiting shipment then. Cancellations take effect at the recorded order event. This snapshot has no time series.
 - **Days to ship** (`shop.days_to_ship`) averages elapsed time for orders shipped during the selected period, rounded to whole seconds. The clock starts at payment or, if that timestamp is missing, at order creation. An empty period has no average.
 - **Shipping revenue** (`shop.shipping_revenue`) sums shipping lines for payments marked `paid` during the selected period with a matching, non-cancelled order. It uses the selected currency or the Payments default and reports amounts in minor units.
+- **Return rate** (`shop.return_rate`) is the percentage of orders shipped in the period with at least one received return, even if it arrived later. Each order counts once. Buckets use the shipment date. A period without shipments has no rate.
 
-All three metrics and the currency selector follow the CP order listing’s brand scope. Insights is optional. If the orders migration is pending, the metrics report themselves unavailable and return zero when queried directly.
+All four metrics and the currency selector follow the CP order listing’s brand scope. Insights is optional. If the orders migration is pending, the metrics report themselves unavailable and return zero when queried directly.
 
 ## Development
 

@@ -22,7 +22,7 @@ class OrderDocumentsController extends CpController
         return view('statamic-storefront::orders.delivery-note', [
             'order' => $order,
             'address' => PaymentDetails::shippingText($payment) ?: $payment->name."\n".$payment->email,
-            'items' => $this->physicalItems($order),
+            'items' => $order->physicalItems(),
         ]);
     }
 
@@ -35,7 +35,7 @@ class OrderDocumentsController extends CpController
 
         $rows = [];
         foreach ($orders as $order) {
-            foreach ($this->physicalItems($order) as $item) {
+            foreach ($order->physicalItems() as $item) {
                 $sku = $item->product;
                 $rows[$sku] ??= ['name' => $item->name, 'quantity' => 0, 'orders' => []];
                 $rows[$sku]['quantity'] += $item->quantity;
@@ -105,14 +105,5 @@ class OrderDocumentsController extends CpController
         }
 
         return $ids;
-    }
-
-    private function physicalItems(Order $order)
-    {
-        $payment = $order->payment;
-
-        return $payment->items->filter(fn ($item) => ! $item->isShipping()
-            && isset($payment->meta['storefront_cart_lines'][$item->product])
-            && ! ($item->meta['digital'] ?? false));
     }
 }

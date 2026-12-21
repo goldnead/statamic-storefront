@@ -22,6 +22,8 @@ abstract class SendOrderMail implements ShouldQueue
 
     protected string $lock;
 
+    protected ?string $reference = null;
+
     abstract protected function mail(Payment $payment): ?Mailable;
 
     public int $timeout = 60;
@@ -75,7 +77,7 @@ abstract class SendOrderMail implements ShouldQueue
 
     private function record(Payment $payment, string $status, ?string $subject = null, array $meta = []): void
     {
-        if (app(PaymentLog::class)->mail($payment, $this->kind, $payment->email, $subject, $status, $meta) === null) {
+        if (app(PaymentLog::class)->mail($payment, $this->kind, $payment->email, $subject, $status, $meta, $this->reference) === null) {
             throw new RuntimeException('Could not log '.$this->kind);
         }
     }
@@ -83,6 +85,7 @@ abstract class SendOrderMail implements ShouldQueue
     private function sent(): bool
     {
         return PaymentCommunication::where('payment_id', $this->paymentId)
+            ->when($this->reference !== null, fn ($query) => $query->where('reference', $this->reference))
             ->where('kind', $this->kind)->where('status', PaymentCommunication::STATUS_SENT)->exists();
     }
 }

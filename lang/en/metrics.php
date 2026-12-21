@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'return_rate' => 'Return rate',
+    'return_rate_description' => 'Percentage of orders shipped during the period with at least one received return.',
     'group' => 'Shop',
     'open_shipments' => 'Open shipments',
     'open_shipments_description' => 'Paid orders awaiting shipment at the end of the period, excluding orders already cancelled.',

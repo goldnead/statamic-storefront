@@ -49,7 +49,6 @@ class DaysToShip extends OrderMetric
         $period = $query->period;
         $rows = Order::forCp()
             ->join('payments', 'payments.id', '=', 'shop_orders.payment_id')
-            ->where('shop_orders.status', 'shipped')
             ->whereNotNull('shipped_at')
             ->when($period->from, fn ($q, $from) => $q->where('shipped_at', '>=', $from))
             ->when($period->toExclusive(), fn ($q, $until) => $q->where('shipped_at', '<', $until))

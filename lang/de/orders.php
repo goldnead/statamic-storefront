@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'partially_returned' => 'teilretourniert',
+    'returned' => 'retourniert',
     'delivery_note' => 'Lieferschein',
     'packing_list' => 'Packliste',
     'all_paid' => 'Packliste (alle bezahlten)',
