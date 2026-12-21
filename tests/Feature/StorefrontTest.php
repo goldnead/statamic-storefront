@@ -15,7 +15,10 @@ class StorefrontTest extends TestCase
     #[PreserveGlobalState(false)]
     public function test_provider_boots_without_insights(): void
     {
-        $this->assertFalse(class_exists(Insights::class));
+        if (class_exists(Insights::class)) {
+            $this->markTestSkipped('Booting without Insights requires the optional package to be absent.');
+        }
+
         $this->assertTrue($this->app->isBooted());
         $this->assertInstanceOf(ServiceProvider::class, $this->app->getProvider(ServiceProvider::class));
         $this->assertFalse(class_exists(OpenShipments::class, false));

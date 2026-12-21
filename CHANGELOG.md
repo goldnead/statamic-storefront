@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Scope Insights shipping revenue and currency choices to visible shop orders. Report average dispatch time in whole seconds and count open shipments at each period end for comparisons.
+
 - Queue shipping notices inside each order transaction. Roll back failed updates, continue bulk actions and report the failure count. Dispatch events after commit.
 - Limit both order mail jobs to 60 seconds and record suppressed mail as failed without retrying.
 - Show available actions on each order row and keep cart cleanup and confirmations running when the orders table is missing.

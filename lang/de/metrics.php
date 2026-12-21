@@ -3,7 +3,7 @@
 return [
     'group' => 'Shop',
     'open_shipments' => 'Offene Sendungen',
-    'open_shipments_description' => 'Aktuell bezahlte oder gepackte Bestellungen, unabhängig vom gewählten Zeitraum.',
+    'open_shipments_description' => 'Bestellungen, die am Ende des Zeitraums bezahlt, aber noch nicht versandt oder storniert waren.',
     'days_to_ship' => 'Tage bis Versand',
     'days_to_ship_description' => 'Durchschnittliche Zeit von der Zahlung bis zum Versand für im Zeitraum verschickte Bestellungen. Fehlt der Zahlungszeitpunkt, zählt der Bestellzeitpunkt.',
     'shipping_revenue' => 'Versandumsatz',

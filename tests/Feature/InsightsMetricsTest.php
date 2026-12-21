@@ -19,12 +19,22 @@ use Illuminate\Support\Facades\Schema;
 
 class InsightsMetricsTest extends TestCase
 {
+    private static bool $usingFake = false;
+
     private MetricQuery $query;
 
     protected function setUp(): void
     {
-        require_once __DIR__.'/../Fakes/insights-contracts.php';
-        require_once __DIR__.'/../Fakes/insights-facade.php';
+        if (! self::$usingFake) {
+            if (class_exists(Insights::class) || interface_exists(Metric::class)) {
+                parent::setUp();
+                $this->markTestSkipped('These registration tests require the Insights fake and cannot replace an installed package.');
+            }
+
+            require_once __DIR__.'/../Fakes/insights-contracts.php';
+            require_once __DIR__.'/../Fakes/insights-facade.php';
+            self::$usingFake = true;
+        }
 
         Insights::$root = new class
         {
@@ -46,7 +56,10 @@ class InsightsMetricsTest extends TestCase
 
     protected function tearDown(): void
     {
-        Insights::$root = null;
+        if (self::$usingFake) {
+            Insights::$root = null;
+        }
+
         parent::tearDown();
     }
 
@@ -71,12 +84,71 @@ class InsightsMetricsTest extends TestCase
         return $payment;
     }
 
+    private function cancelSale(string $paid, string $cancelled): void
+    {
+        $payment = $this->sale('paid', $paid);
+        $this->travelTo(Carbon::parse($cancelled), function () use ($payment) {
+            Order::where('payment_id', $payment->id)->firstOrFail()->transition('cancelled');
+        });
+    }
+
+    public function test_open_shipments_use_payment_dispatch_and_cancellation_times_at_each_period_end(): void
+    {
+        $previous = new MetricQuery(Period::between(Carbon::parse('2026-01-29'), Carbon::parse('2026-02-28')->endOfDay()));
+        $metric = new OpenShipments;
+        $this->sale('shipped', '2026-02-28 23:59:59', '2026-03-01 00:00:00');
+        $this->cancelSale('2026-02-28', '2026-03-01 00:00:00');
+        $this->cancelSale('2026-02-28', '2026-02-28 23:59:59');
+        $this->sale('paid', null);
+        $this->sale('packed', '2026-03-01 00:00:00');
+
+        $this->assertSame(2, $metric->value($previous));
+        $this->assertSame(1, $metric->value($this->query));
+    }
+
+    private function selectBrand(?int $id): void
+    {
+        $manager = \Mockery::mock();
+        $manager->allows()->multiBrandEnabled()->andReturn(true);
+        $manager->allows()->scopeIsDisabled()->andReturn(false);
+        $manager->allows()->failMode()->andReturn('open');
+        $manager->allows()->hasCurrent()->andReturn($id !== null);
+        $manager->allows()->currentId()->andReturn($id);
+        $this->app->instance('brand-context', $manager);
+    }
+
+    public function test_revenue_and_currency_options_only_include_the_selected_brands_orders(): void
+    {
+        $this->sale('paid', '2026-03-01')->update(['brand_id' => 1]);
+        $this->sale('paid', '2026-03-02')->update(['brand_id' => 2]);
+        $this->sale('paid', '2026-03-02', currency: 'CHF')->update(['brand_id' => 2]);
+        $this->sale(null, '2026-03-02', currency: 'USD')->update(['brand_id' => 1]);
+        $this->selectBrand(1);
+
+        $metric = new ShippingRevenue;
+        $this->assertSame(490, $metric->value($this->query));
+        $this->assertSame(['2026-03-01' => 490], $metric->series($this->query));
+        $this->assertSame(0, $metric->value($this->query->with('currency', 'CHF')));
+        $this->assertSame(['EUR'], array_column($metric->filterOptions()['currency'], 'value'));
+    }
+
+    public function test_unresolved_brand_in_open_mode_hides_revenue_and_currencies(): void
+    {
+        $this->sale('paid', '2026-03-01')->update(['brand_id' => 2]);
+        $this->selectBrand(null);
+
+        $metric = new ShippingRevenue;
+        $this->assertSame(0, $metric->value($this->query));
+        $this->assertSame([], $metric->series($this->query));
+        $this->assertSame(['currency' => []], $metric->filterOptions());
+    }
+
     public function test_provider_registers_three_localized_shop_metrics_and_measures_orders(): void
     {
         $this->sale('paid', '2026-02-28');
         $this->sale('packed', '2026-03-01');
         $this->sale('shipped', '2026-03-02', '2026-03-05');
-        $this->sale('cancelled', '2026-03-03');
+        $this->cancelSale('2026-03-03', '2026-03-04');
 
         $registered = Insights::$root->registered;
         $this->assertSame([
@@ -100,7 +172,7 @@ class InsightsMetricsTest extends TestCase
         }
         $this->assertSame([
             'Offene Sendungen' => [Unit::COUNT, 2, []],
-            'Tage bis Versand' => [Unit::DURATION, 3.0, ['2026-03-05' => 3.0]],
+            'Tage bis Versand' => [Unit::DURATION, 259200, ['2026-03-05' => 259200]],
             'Versandumsatz' => [Unit::CURRENCY, 980, ['2026-03-01' => 490, '2026-03-02' => 490]],
         ], $values);
     }
@@ -111,9 +183,9 @@ class InsightsMetricsTest extends TestCase
         $this->sale('shipped', '2026-03-01', '2026-04-01');
         $this->assertNull($metric->value($this->query));
         $this->sale('shipped', null, '2026-03-01');
-        $this->sale('shipped', '2026-02-27', '2026-03-02');
-        $this->assertSame(1.8, $metric->value($this->query));
-        $this->assertSame(['2026-03' => 1.8], $metric->series(new MetricQuery($this->query->period, MetricQuery::BUCKET_MONTH)));
+        $this->sale('shipped', '2026-02-27', '2026-03-02 00:00:01');
+        $this->assertSame(151201, $metric->value($this->query));
+        $this->assertSame(['2026-03' => 151201], $metric->series(new MetricQuery($this->query->period, MetricQuery::BUCKET_MONTH)));
     }
 
     public function test_revenue_requires_paid_shop_orders_and_separates_currencies(): void

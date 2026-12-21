@@ -43,7 +43,7 @@ class DaysToShip extends OrderMetric
         return $this->available() ? $this->averages($query, true) : [];
     }
 
-    /** @return array<string, float> */
+    /** @return array<string, int> */
     private function averages(MetricQuery $query, bool $bucketed): array
     {
         $period = $query->period;
@@ -57,7 +57,7 @@ class DaysToShip extends OrderMetric
             ->select(['shipped_at', 'payments.paid_at', 'shop_orders.created_at'])
             ->cursor();
 
-        // Stream timestamps to keep fractional days portable across SQL drivers.
+        // Stream timestamps to keep elapsed time portable across SQL drivers.
         $format = $query->bucket === MetricQuery::BUCKET_MONTH ? 'Y-m' : 'Y-m-d';
         $seconds = $counts = [];
         foreach ($rows as $row) {
@@ -74,7 +74,7 @@ class DaysToShip extends OrderMetric
 
         $averages = [];
         foreach ($seconds as $key => $sum) {
-            $averages[$key] = round($sum / $counts[$key] / 86400, 1);
+            $averages[$key] = (int) round($sum / $counts[$key]);
         }
 
         ksort($averages);

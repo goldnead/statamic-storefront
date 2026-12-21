@@ -6,6 +6,7 @@ use Goldnead\StatamicInsights\Support\MetricQuery;
 use Goldnead\StatamicInsights\Support\Unit;
 use Goldnead\StatamicPayments\Integrations\Insights\PaymentMetric;
 use Goldnead\StatamicPayments\Models\PaymentItem;
+use Goldnead\StatamicStorefront\Models\Order;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -61,10 +62,34 @@ class ShippingRevenue extends PaymentMetric
         return array_map('intval', $this->bucketed($this->shippingLines($query), $query, 'sum(payment_items.amount_cent)'));
     }
 
+    public function filterOptions(): array
+    {
+        if (! $this->available()) {
+            return ['currency' => []];
+        }
+
+        $options = DB::table('payments')
+            ->whereIn('id', $this->orderPaymentIds())
+            ->where('status', 'paid')
+            ->whereNotNull('currency')
+            ->groupBy('currency')
+            ->orderByRaw('count(*) desc')
+            ->pluck('currency')
+            ->map(fn ($currency) => ['value' => $currency, 'label' => $currency])
+            ->all();
+
+        return ['currency' => $options];
+    }
+
+    private function orderPaymentIds(): Builder
+    {
+        return Order::forCp()->where('status', '!=', 'cancelled')->select('payment_id')->toBase();
+    }
+
     private function shippingLines(MetricQuery $query): Builder
     {
         return $this->paidInPeriod($query)
-            ->whereIn('payments.id', DB::table('shop_orders')->select('payment_id')->where('status', '!=', 'cancelled'))
+            ->whereIn('payments.id', $this->orderPaymentIds())
             ->join('payment_items', 'payment_items.payment_id', '=', 'payments.id')
             ->where('payment_items.kind', PaymentItem::KIND_SHIPPING);
     }
