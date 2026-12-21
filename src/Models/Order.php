@@ -48,6 +48,7 @@ class Order extends Model
         return $this->belongsTo(Payment::class);
     }
 
+    /** @return Builder<Order> */
     public static function forCp(): Builder
     {
         return self::query()->whereHas('payment', fn ($query) => Brands::only($query, Brands::readerId()));

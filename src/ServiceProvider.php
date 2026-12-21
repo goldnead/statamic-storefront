@@ -4,6 +4,7 @@ namespace Goldnead\StatamicStorefront;
 
 use Goldnead\BrandContext\Settings\SettingsRegistry;
 use Goldnead\StatamicStorefront\Http\Controllers\OrderActionsController;
+use Goldnead\StatamicStorefront\Http\Controllers\OrderDocumentsController;
 use Goldnead\StatamicStorefront\Http\Controllers\OrdersController;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\OrderTemplate;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\ShippingTemplate;
@@ -93,6 +94,9 @@ class ServiceProvider extends AddonServiceProvider
                 ->description(__('storefront::orders.description'))
                 ->routes(function ($router) {
                     $router->middleware('can:manage storefront orders')->group(function ($router) {
+                        $router->get('{order}/delivery-note', [OrderDocumentsController::class, 'deliveryNote'])->whereNumber('order')->name('delivery-note');
+                        $router->get('packing-list', [OrderDocumentsController::class, 'packingList'])->name('packing-list');
+                        $router->post('packing-list/pack', [OrderDocumentsController::class, 'pack'])->name('packing-list.pack');
                         $router->post('actions', [OrderActionsController::class, 'run'])->name('actions');
                         $router->post('actions/list', [OrderActionsController::class, 'bulkActions'])->name('actions.list');
                     });

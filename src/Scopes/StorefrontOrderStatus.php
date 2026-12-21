@@ -26,7 +26,7 @@ class StorefrontOrderStatus extends Filter
             $options[$status] = __('storefront::orders.'.$status);
         }
 
-        return ['status' => ['type' => 'select', 'placeholder' => $options['open'], 'options' => $options]];
+        return ['status' => ['type' => 'select', 'placeholder' => $options['all'], 'options' => $options]];
     }
 
     /** @param \Illuminate\Database\Eloquent\Builder|Builder $query */
@@ -35,7 +35,7 @@ class StorefrontOrderStatus extends Filter
         $status = $values['status'] ?? null;
         if (in_array($status, ['paid', 'packed', 'shipped', 'cancelled'], true)) {
             $query->where('status', $status);
-        } elseif ($status !== 'all') {
+        } elseif ($status === 'open') {
             $query->whereIn('status', ['paid', 'packed']);
         }
     }

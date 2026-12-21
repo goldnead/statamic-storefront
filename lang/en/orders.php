@@ -1,6 +1,21 @@
 <?php
 
 return [
+    'delivery_note' => 'Delivery note',
+    'packing_list' => 'Packing list',
+    'all_paid' => 'Packing list (all paid orders)',
+    'print' => 'Print',
+    'pack_all' => 'Mark all as packed',
+    'invalid_ids' => 'Invalid order IDs.',
+    'packing_errors' => 'Errors during processing: :count',
+    'packed_count' => 'Orders marked as packed: :count',
+    'order' => 'Order',
+    'order_date' => 'Order date',
+    'sku' => 'SKU',
+    'product' => 'Product and variant',
+    'quantity' => 'Quantity',
+    'total_quantity' => 'Total quantity',
+    'empty' => 'No orders found.',
     'setup' => 'Run the database migrations to enable orders.',
     'title' => 'Orders',
     'description' => 'Pack, ship or cancel orders.',
