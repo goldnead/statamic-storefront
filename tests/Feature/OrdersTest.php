@@ -16,6 +16,7 @@ use Goldnead\StatamicStorefront\Models\Order;
 use Goldnead\StatamicStorefront\Tests\TestCase;
 use Goldnead\WebhookManager\Events\TriggerDetected;
 use Goldnead\WebhookManager\WebhookManager;
+use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -258,8 +259,10 @@ class OrdersTest extends TestCase
     public function test_suppressed_mails_are_logged_as_failed_without_retry(): void
     {
         $payment = $this->order();
-        Mail::shouldReceive('to')->twice()->andReturnSelf();
-        Mail::shouldReceive('send')->twice()->andReturnNull();
+        // Explicit mock: Facade::shouldReceive on the mail fake breaks with prefer-lowest.
+        Mail::swap($mailer = \Mockery::mock(MailManager::class));
+        $mailer->shouldReceive('to')->twice()->andReturnSelf();
+        $mailer->shouldReceive('send')->twice()->andReturnNull();
         PaymentPaid::dispatch($payment);
         Order::sole()->transition('shipped');
         foreach (['storefront_order_confirmation', 'storefront_shipping_notice'] as $kind) {

@@ -14,6 +14,7 @@ use Goldnead\StatamicStorefront\Jobs\SendOrderConfirmation;
 use Goldnead\StatamicStorefront\Mail\OrderConfirmation;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Tests\TestCase;
+use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
@@ -240,8 +241,10 @@ class CheckoutTest extends TestCase
         $this->assertSame(5, $job->tries);
         $this->assertSame([10, 60, 300, 900], $job->backoff);
         $fake = Mail::getFacadeRoot();
-        Mail::shouldReceive('to')->once()->andReturnSelf();
-        Mail::shouldReceive('send')->once()->andThrow(new RuntimeException('offline'));
+        // Explicit mock: Facade::shouldReceive on the mail fake breaks with prefer-lowest.
+        Mail::swap($mailer = \Mockery::mock(MailManager::class));
+        $mailer->shouldReceive('to')->once()->andReturnSelf();
+        $mailer->shouldReceive('send')->once()->andThrow(new RuntimeException('offline'));
         try {
             $job->handle();
             $this->fail('Expected queue retry');
