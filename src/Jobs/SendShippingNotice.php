@@ -30,7 +30,7 @@ class SendShippingNotice extends SendOrderMail
 
     protected function mail(Payment $payment): ?Mailable
     {
-        $order = Order::where('payment_id', $payment->id)->where('status', 'shipped')->first();
+        $order = Order::where('payment_id', $payment->id)->whereIn('status', ['shipped', 'partially_returned', 'returned'])->first();
 
         return $order ? new ShippingNotice($order->setRelation('payment', $payment)) : null;
     }

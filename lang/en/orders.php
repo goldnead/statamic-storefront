@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'partially_returned' => 'Partially returned',
+    'returned' => 'Returned',
     'delivery_note' => 'Delivery note',
     'packing_list' => 'Packing list',
     'all_paid' => 'Packing list (all paid orders)',

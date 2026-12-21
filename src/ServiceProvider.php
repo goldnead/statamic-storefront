@@ -6,10 +6,13 @@ use Goldnead\BrandContext\Settings\SettingsRegistry;
 use Goldnead\StatamicStorefront\Http\Controllers\OrderActionsController;
 use Goldnead\StatamicStorefront\Http\Controllers\OrderDocumentsController;
 use Goldnead\StatamicStorefront\Http\Controllers\OrdersController;
+use Goldnead\StatamicStorefront\Http\Controllers\ReturnsController;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\OrderTemplate;
+use Goldnead\StatamicStorefront\Integrations\EmailTemplates\ReturnTemplate;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\ShippingTemplate;
 use Goldnead\StatamicStorefront\Integrations\Insights\DaysToShip;
 use Goldnead\StatamicStorefront\Integrations\Insights\OpenShipments;
+use Goldnead\StatamicStorefront\Integrations\Insights\ReturnRate;
 use Goldnead\StatamicStorefront\Integrations\Insights\ShippingRevenue;
 use Goldnead\StatamicStorefront\Integrations\WebhookManager\OrderWebhooks;
 use Goldnead\StatamicStorefront\Support\Settings;
@@ -26,6 +29,7 @@ class ServiceProvider extends AddonServiceProvider
     private const INSIGHTS_METRICS = [
         OpenShipments::class => 'shop.open_shipments',
         DaysToShip::class => 'shop.days_to_ship',
+        ReturnRate::class => 'shop.return_rate',
         ShippingRevenue::class => 'shop.shipping_revenue',
     ];
 
@@ -62,6 +66,7 @@ class ServiceProvider extends AddonServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->app->booted(function () {
             app(OrderTemplate::class)->register();
+            app(ReturnTemplate::class)->register();
             app(ShippingTemplate::class)->register();
             app(OrderWebhooks::class)->register();
         });
@@ -94,6 +99,9 @@ class ServiceProvider extends AddonServiceProvider
                 ->description(__('storefront::orders.description'))
                 ->routes(function ($router) {
                     $router->middleware('can:manage storefront orders')->group(function ($router) {
+                        $router->get('{order}/returns', [ReturnsController::class, 'items'])->whereNumber('order')->name('returns');
+                        $router->post('{order}/returns', [ReturnsController::class, 'receive'])->whereNumber('order')->name('returns.receive');
+                        $router->post('{order}/returns/confirm', [ReturnsController::class, 'confirm'])->whereNumber('order')->name('returns.confirm');
                         $router->get('{order}/delivery-note', [OrderDocumentsController::class, 'deliveryNote'])->whereNumber('order')->name('delivery-note');
                         $router->get('packing-list', [OrderDocumentsController::class, 'packingList'])->name('packing-list');
                         $router->post('packing-list/pack', [OrderDocumentsController::class, 'pack'])->name('packing-list.pack');

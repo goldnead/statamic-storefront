@@ -11,8 +11,10 @@ use Goldnead\StatamicPayments\Models\Payment;
 use Goldnead\StatamicPayments\Models\PaymentItem;
 use Goldnead\StatamicStorefront\Integrations\Insights\DaysToShip;
 use Goldnead\StatamicStorefront\Integrations\Insights\OpenShipments;
+use Goldnead\StatamicStorefront\Integrations\Insights\ReturnRate;
 use Goldnead\StatamicStorefront\Integrations\Insights\ShippingRevenue;
 use Goldnead\StatamicStorefront\Models\Order;
+use Goldnead\StatamicStorefront\Models\ShopReturn;
 use Goldnead\StatamicStorefront\Tests\TestCase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
@@ -143,7 +145,7 @@ class InsightsMetricsTest extends TestCase
         $this->assertSame(['currency' => []], $metric->filterOptions());
     }
 
-    public function test_provider_registers_three_localized_shop_metrics_and_measures_orders(): void
+    public function test_provider_registers_four_localized_shop_metrics_and_measures_orders(): void
     {
         $this->sale('paid', '2026-02-28');
         $this->sale('packed', '2026-03-01');
@@ -154,6 +156,7 @@ class InsightsMetricsTest extends TestCase
         $this->assertSame([
             'shop.open_shipments' => OpenShipments::class,
             'shop.days_to_ship' => DaysToShip::class,
+            'shop.return_rate' => ReturnRate::class,
             'shop.shipping_revenue' => ShippingRevenue::class,
         ], $registered);
 
@@ -173,6 +176,7 @@ class InsightsMetricsTest extends TestCase
         $this->assertSame([
             'Offene Sendungen' => [Unit::COUNT, 2, []],
             'Tage bis Versand' => [Unit::DURATION, 259200, ['2026-03-05' => 259200]],
+            'Retourenquote' => [Unit::PERCENT, 0.0, ['2026-03-05' => 0.0]],
             'Versandumsatz' => [Unit::CURRENCY, 980, ['2026-03-01' => 490, '2026-03-02' => 490]],
         ], $values);
     }
@@ -214,5 +218,28 @@ class InsightsMetricsTest extends TestCase
             $this->assertSame(0, $metric->value($this->query));
             $this->assertSame([], $metric->series($this->query));
         }
+    }
+
+    public function test_return_rate_counts_each_shipment_once_by_brand_and_shipping_date(): void
+    {
+        $metric = new ReturnRate;
+        $this->assertNull($metric->value($this->query));
+        foreach ([[1, '2026-03-01', 2], [1, '2026-03-02', 0], [1, '2026-04-01', 1], [2, '2026-03-01', 1]] as [$brand, $date, $count]) {
+            $payment = $this->sale($count ? 'returned' : 'shipped', '2026-02-25', $date);
+            $payment->update(['brand_id' => $brand]);
+            $id = Order::where('payment_id', $payment->id)->value('id');
+            ShopReturn::create(['order_id' => $id, 'status' => 'announced']);
+            for ($i = 0; $i < $count; $i++) {
+                ShopReturn::create(['order_id' => $id, 'status' => 'received', 'received_at' => '2026-05-01']);
+            }
+        }
+        $this->selectBrand(1);
+        $this->assertSame(50.0, $metric->value($this->query));
+        $this->assertSame(['2026-03-01' => 100.0, '2026-03-02' => 0.0], $metric->series($this->query));
+        $this->assertSame(['2026-03' => 50.0], $metric->series(new MetricQuery($this->query->period, MetricQuery::BUCKET_MONTH)));
+        $this->selectBrand(2);
+        $this->assertSame(100.0, $metric->value($this->query));
+        Schema::drop('shop_return_lines');
+        $this->assertFalse($metric->available());
     }
 }

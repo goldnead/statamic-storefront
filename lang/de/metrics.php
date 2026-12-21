@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'return_rate' => 'Retourenquote',
+    'return_rate_description' => 'Anteil der im Zeitraum verschickten Bestellungen mit mindestens einer eingegangenen Retoure.',
     'group' => 'Shop',
     'open_shipments' => 'Offene Sendungen',
     'open_shipments_description' => 'Bestellungen, die am Ende des Zeitraums bezahlt, aber noch nicht versandt oder storniert waren.',

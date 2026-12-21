@@ -28,6 +28,9 @@
 
 ### Added
 
+- Record partial and full returns on shipped orders, including withdrawal announcements, resellable stock, receipt emails and an optional two-step item refund through Payments.
+- Publish the return receipt event to Webhook Manager and report the brand-scoped return rate in Insights.
+
 - Show open shipments, days to ship and shipping revenue in the Shop group when Statamic Insights is installed.
 - Print price-free A4 delivery notes and SKU totals for selected or paid orders. Mark paid orders as packed from the packing list.
 

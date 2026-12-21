@@ -54,11 +54,22 @@ class Order extends Model
         return self::query()->whereHas('payment', fn ($query) => Brands::only($query, Brands::readerId()));
     }
 
+    public function physicalItems()
+    {
+        $payment = $this->payment;
+
+        return $payment->items->filter(fn ($item) => ! $item->isShipping()
+            && isset($payment->meta['storefront_cart_lines'][$item->product])
+            && ! ($item->meta['digital'] ?? false));
+    }
+
     public function allows(string $to): bool
     {
         return match ($this->status) {
             'paid' => in_array($to, ['packed', 'shipped', 'cancelled'], true),
             'packed' => in_array($to, ['shipped', 'cancelled'], true),
+            'shipped' => in_array($to, ['partially_returned', 'returned'], true),
+            'partially_returned' => $to === 'returned',
             default => false,
         };
     }

@@ -1,9 +1,13 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Badge, Button, Card, DropdownItem, Header, Listing } from '@statamic/cms/ui';
+import ReturnModal from './ReturnModal.vue';
 
+const listing = ref();
+const receipt = ref();
 const props = defineProps({
     deliveryNote: String,
+    returns: Object,
     packingList: String,
     allPaid: String,
     packingListUrl: String,
@@ -21,7 +25,7 @@ const selectedUrl = computed(() => {
     return url.href;
 });
 
-const colors = { paid: 'blue', packed: 'yellow', shipped: 'green', cancelled: 'red' };
+const colors = { paid: 'blue', packed: 'yellow', shipped: 'green', partially_returned: 'yellow', returned: 'default', cancelled: 'red' };
 const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -40,6 +44,7 @@ const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined,
     <Card v-if="setup">{{ setup }}</Card>
     <Listing
         v-else
+        ref="listing"
         v-model:selections="selections"
         :allow-select-all-matching="false"
         :url="listingUrl"
@@ -51,6 +56,7 @@ const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined,
         push-query
     >
         <template #prepended-row-actions="{ row }">
+            <DropdownItem v-if="row.returnUrl" :text="returns.action" @click="receipt.show(row)" />
             <DropdownItem :text="deliveryNote" :href="row.deliveryNoteUrl" target="_blank" icon="external-link" />
         </template>
         <template #cell-created_at="{ value }">
@@ -63,4 +69,5 @@ const date = new Intl.DateTimeFormat(document.documentElement.lang || undefined,
             <a :href="row.paymentUrl">#{{ row.payment }}</a>
         </template>
     </Listing>
+    <ReturnModal ref="receipt" :labels="returns" @received="listing.refresh()" />
 </template>

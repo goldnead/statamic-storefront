@@ -3,6 +3,7 @@
 namespace Goldnead\StatamicStorefront\Http\Resources;
 
 use Goldnead\StatamicStorefront\Models\Order;
+use Goldnead\StatamicStorefront\Models\ShopReturn;
 use Goldnead\StatamicStorefront\Support\Products;
 use Illuminate\Http\Resources\Json\ResourceCollection;
 use Statamic\CP\Column;
@@ -18,7 +19,9 @@ class OrdersCollection extends ResourceCollection
 
     public function toArray($request)
     {
-        return $this->collection->map(function (Order $order) {
+        $returns = ShopReturn::available();
+
+        return $this->collection->map(function (Order $order) use ($returns) {
             $payment = $order->payment;
 
             return [
@@ -31,6 +34,8 @@ class OrdersCollection extends ResourceCollection
                 'label' => __('storefront::orders.'.$order->status),
                 'tracking_number' => $order->tracking_number,
                 'payment' => $order->payment_id,
+                'returnUrl' => $returns && $order->allows('returned')
+                    ? cp_route('utilities.orders.returns', ['order' => $order->id]) : null,
                 'deliveryNoteUrl' => cp_route('utilities.orders.delivery-note', ['order' => $order->id]),
                 'paymentUrl' => cp_route('utilities.index').'/payments/'.$order->payment_id,
             ];
