@@ -3,14 +3,26 @@
 namespace Goldnead\StatamicStorefront;
 
 use Goldnead\BrandContext\Settings\SettingsRegistry;
+use Goldnead\StatamicStorefront\Http\Controllers\OrderActionsController;
+use Goldnead\StatamicStorefront\Http\Controllers\OrdersController;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\OrderTemplate;
+use Goldnead\StatamicStorefront\Integrations\EmailTemplates\ShippingTemplate;
+use Goldnead\StatamicStorefront\Integrations\WebhookManager\OrderWebhooks;
 use Goldnead\StatamicStorefront\Support\Settings;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Gate;
 use Statamic\Facades\Permission;
+use Statamic\Facades\Utility;
 use Statamic\Providers\AddonServiceProvider;
 
 class ServiceProvider extends AddonServiceProvider
 {
+    protected $vite = [
+        'hotFile' => __DIR__.'/../dist/hot',
+        'publicDirectory' => 'dist',
+        'input' => ['resources/js/cp.js'],
+    ];
+
     public function register()
     {
         parent::register();
@@ -35,7 +47,45 @@ class ServiceProvider extends AddonServiceProvider
     public function bootAddon()
     {
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
-        $this->app->booted(fn () => app(OrderTemplate::class)->register());
+        $this->app->booted(function () {
+            app(OrderTemplate::class)->register();
+            app(ShippingTemplate::class)->register();
+            app(OrderWebhooks::class)->register();
+        });
+
+        Permission::extend(function () {
+            Permission::group('statamic-storefront', __('storefront::messages.addon_name'), function () {
+                Permission::register('manage storefront orders')->label(__('storefront::orders.permission'));
+            });
+        });
+
+        // Use the same permission for the utility navigation and the actions.
+        Gate::before(function ($user, $ability) {
+            if ($ability === 'access orders utility') {
+                $allowed = $user->can('manage storefront orders');
+                // Statamic redirects HTML authorization exceptions to the dashboard.
+                if (! $allowed && request()->routeIs('statamic.cp.utilities.orders', 'statamic.cp.utilities.orders.*')) {
+                    abort(403);
+                }
+
+                return $allowed;
+            }
+        });
+
+        Utility::extend(function () {
+            Utility::register('orders')
+                ->action([OrdersController::class, 'index'])
+                ->title(__('storefront::orders.title'))
+                ->navTitle(__('storefront::orders.title'))
+                ->icon('package-box-crate')
+                ->description(__('storefront::orders.description'))
+                ->routes(function ($router) {
+                    $router->middleware('can:manage storefront orders')->group(function ($router) {
+                        $router->post('actions', [OrderActionsController::class, 'run'])->name('actions');
+                        $router->post('actions/list', [OrderActionsController::class, 'bulkActions'])->name('actions.list');
+                    });
+                });
+        });
     }
 
     protected function schedule(Schedule $schedule): void

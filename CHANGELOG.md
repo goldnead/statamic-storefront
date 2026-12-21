@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Queue shipping notices inside each order transaction. Roll back failed updates, continue bulk actions and report the failure count. Dispatch events after commit.
+- Limit both order mail jobs to 60 seconds and record suppressed mail as failed without retrying.
+- Show available actions on each order row and keep cart cleanup and confirmations running when the orders table is missing.
+
 - Reuse the open checkout across login and return gateway failures as form errors.
 - Require the displayed shipping price in `shipping_quote` and ask for review when it changes.
 - Preserve later cart additions and retry queued confirmations with a per-payment lock and sent log check.
@@ -16,6 +20,9 @@
 - Reject additions in a different currency and exclude incompatible lines from totals.
 
 ### Added
+
+- Manage physical orders in the Control Panel with a status filter, payment links, tracking details and a history of status changes.
+- Queue shipping notices with optional Email Templates support and a Payments log entry. Expose packing and shipping events to Webhook Manager.
 
 - Checkout with separate billing and delivery addresses, pickup, server-side shipping quotes and the `shop:checkout` tag.
 - Cart reconciliation and a logged order confirmation on `PaymentPaid`, with optional Email Templates support.

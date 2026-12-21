@@ -96,6 +96,21 @@ jobs:
           fi
           php8.3 studio/tools/addon-lint/bin/addon-lint addon --no-color --fail-on=major -v "${options[@]}"
 
+  assets:
+    name: Built assets are current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - run: composer install --prefer-dist --no-interaction
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm run build && git diff --exit-code dist
+
   analyse:
     runs-on: ubuntu-latest
     name: Static analysis

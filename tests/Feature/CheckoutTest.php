@@ -6,9 +6,7 @@ use Goldnead\StatamicPayments\Contracts\PaymentGateway;
 use Goldnead\StatamicPayments\Events\PaymentPaid;
 use Goldnead\StatamicPayments\Models\Payment;
 use Goldnead\StatamicPayments\Models\PaymentCommunication;
-use Goldnead\StatamicPayments\Support\Catalogue;
 use Goldnead\StatamicPayments\Support\CheckoutGuard;
-use Goldnead\StatamicPayments\Support\CheckoutSession;
 use Goldnead\StatamicPayments\Support\PaymentLog;
 use Goldnead\StatamicProducts\Models\Product;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\OrderTemplate;
@@ -16,6 +14,7 @@ use Goldnead\StatamicStorefront\Jobs\SendOrderConfirmation;
 use Goldnead\StatamicStorefront\Mail\OrderConfirmation;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Tests\TestCase;
+use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
@@ -25,58 +24,7 @@ use Statamic\Facades\Antlers;
 
 class CheckoutTest extends TestCase
 {
-    private const URL = '/!/storefront/checkout';
-
-    private string $token;
-
-    private array $form = [
-        'email' => 'buyer@example.org',
-        'billing' => ['name' => 'Eva Muster', 'company' => 'Studio', 'line1' => 'Ring 1', 'postal_code' => '10115', 'city' => 'Berlin', 'country' => 'DE'],
-        'different_shipping' => '1',
-        'shipping' => ['name' => 'Leo Muster', 'line1' => 'Gasse 2', 'line2' => 'Haus B', 'postal_code' => '1010', 'city' => 'Wien', 'country' => 'AT'],
-        'shipping_method' => 'standard',
-        'shipping_quote' => '990',
-    ];
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        Mail::fake();
-        config(['statamic-payments.webhook_url' => false]);
-        app()->setLocale('de');
-        foreach (['statamic-products', 'statamic-payments'] as $package) {
-            $this->loadMigrationsFrom(__DIR__."/../../vendor/goldnead/$package/database/migrations");
-        }
-        $this->loadMigrationsFrom(__DIR__.'/../../database/migrations');
-
-        $gateway = $this->createStub(PaymentGateway::class);
-        $gateway->method('provider')->willReturn('fake');
-        $gateway->method('createPayment')->willReturn(new CheckoutSession('fake-1', 'https://example.org/pay'));
-        $this->app->instance(PaymentGateway::class, $gateway);
-
-        Product::create(['handle' => 'cd', 'type' => 'physical', 'amount_cent' => 1500, 'name' => 'Music']);
-        $shirt = Product::create(['handle' => 'shirt', 'type' => 'physical', 'amount_cent' => 1800, 'name' => 'Shirt']);
-        $shirt->variants()->create(['sku' => 'shirt-m', 'options' => ['size' => 'm'], 'stock' => 5]);
-
-        $this->withCredentials();
-        $this->token = $this->postJson('/!/storefront/cart/add', ['handle' => 'cd', 'quantity' => 2])
-            ->assertOk()->getCookie('storefront_cart')->getValue();
-        $this->withCookie('storefront_cart', $this->token);
-        $this->postJson('/!/storefront/cart/add', ['handle' => 'shirt-m'])->assertOk();
-    }
-
-    protected function tearDown(): void
-    {
-        Catalogue::forgetResolvers();
-        parent::tearDown();
-    }
-
-    private function order(): Payment
-    {
-        $this->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/pay');
-
-        return Payment::sole();
-    }
+    use InteractsWithCheckout;
 
     public function test_standard_checkout_uses_variant_quantities_and_delivery_country(): void
     {
@@ -293,8 +241,10 @@ class CheckoutTest extends TestCase
         $this->assertSame(5, $job->tries);
         $this->assertSame([10, 60, 300, 900], $job->backoff);
         $fake = Mail::getFacadeRoot();
-        Mail::shouldReceive('to')->once()->andReturnSelf();
-        Mail::shouldReceive('send')->once()->andThrow(new RuntimeException('offline'));
+        // Explicit mock: Facade::shouldReceive on the mail fake breaks with prefer-lowest.
+        Mail::swap($mailer = \Mockery::mock(MailManager::class));
+        $mailer->shouldReceive('to')->once()->andReturnSelf();
+        $mailer->shouldReceive('send')->once()->andThrow(new RuntimeException('offline'));
         try {
             $job->handle();
             $this->fail('Expected queue retry');

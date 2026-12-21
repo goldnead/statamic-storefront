@@ -191,7 +191,45 @@ Email Templates slug are `storefront_order_confirmation`. Keep `{{ items }}`
 (including shipping), `{{ address }}` (or pickup) and `{{ total }}` in custom
 templates. The fallback Blade view is `statamic-storefront::mail.order`.
 
+## Orders in the Control Panel
+
+Run `php8.3 artisan migrate` and grant staff `manage storefront orders` alongside
+CP access. Open **Utilities → Orders** at `/cp/utilities/orders`. The default
+**Open** filter shows paid and packed orders. Select a status or **All** to
+find completed orders. Search by buyer name, email or tracking number.
+The payment link opens the detail page in Payments, which requires its own access.
+
+On `PaymentPaid`, each Storefront payment with physical cart items creates one
+order. A shipping fee alone does not count. Existing payments are not backfilled.
+The CP uses the payment's brand. Each change records the old status, new status,
+actor and time in `shop_order_events`.
+
+| Current status | Available actions |
+| --- | --- |
+| Paid | Packed, Shipped, Cancelled |
+| Packed | Shipped, Cancelled |
+| Shipped or Cancelled | None |
+
+Cancellation only changes order status. Issue refunds separately in Payments.
+When shipping, optionally enter a carrier, tracking number and HTTP or HTTPS URL.
+A bulk action applies the same details to every selected order.
+
+Shipping queues a notice in the checkout language. The job checks the payment
+log under a per-payment lock before sending. The log kind and optional Email
+Templates slug are `storefront_shipping_notice`. Templates receive `{{ items }}`,
+`{{ carrier }}`, `{{ tracking_number }}` and `{{ tracking_url }}`. Without a
+template, the mail uses `statamic-storefront::mail.shipping`. As with confirmations,
+a crash between transport acceptance and logging can leave delivery unrecorded.
+Check the transport before manually replaying a job with no sent record.
+
+Listen for `Goldnead\StatamicStorefront\Events\OrderPacked` and
+`Goldnead\StatamicStorefront\Events\OrderShipped` after commit. Both expose
+`$event->order`. Webhook Manager registers `storefront.order_packed` and
+`storefront.order_shipped` when installed.
+
 ## Development
 
 Run `php8.3 -d memory_limit=-1 vendor/bin/phpunit` with SQLite enabled.
 The suite uses an in-memory database and requires no payment credentials.
+
+After Composer installation, run `npm ci && npm run build` with Node 22 to rebuild the Control Panel bundle in `dist/build`.
