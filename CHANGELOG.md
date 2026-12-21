@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Submit packing list IDs in one validated field and keep the selection in the session across the redirect.
+- Pack each order independently so a failing event listener cannot interrupt subsequent orders.
+- Show the migration notice on order document routes when either order table is missing.
+
 - Show every order status in the All tab. Open still filters to paid and packed orders.
 
 - Queue shipping notices inside each order transaction. Roll back failed updates, continue bulk actions and report the failure count. Dispatch events after commit.

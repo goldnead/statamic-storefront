@@ -6,6 +6,8 @@ return [
     'all_paid' => 'Packing list (all paid orders)',
     'print' => 'Print',
     'pack_all' => 'Mark all as packed',
+    'invalid_ids' => 'Invalid order IDs.',
+    'packing_errors' => 'Errors during processing: :count',
     'packed_count' => 'Orders marked as packed: :count',
     'order' => 'Order',
     'order_date' => 'Order date',

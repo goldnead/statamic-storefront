@@ -17,7 +17,7 @@ const props = defineProps({
 const selections = ref([]);
 const selectedUrl = computed(() => {
     const url = new URL(props.packingListUrl, window.location.href);
-    selections.value.forEach(id => url.searchParams.append('ids[]', id));
+    url.searchParams.set('ids', selections.value.join(','));
     return url.href;
 });
 

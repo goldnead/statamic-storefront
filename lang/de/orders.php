@@ -6,6 +6,8 @@ return [
     'all_paid' => 'Packliste (alle bezahlten)',
     'print' => 'Drucken',
     'pack_all' => 'Alle als verpackt markieren',
+    'invalid_ids' => 'Ungültige Bestellnummern.',
+    'packing_errors' => 'Fehler bei der Verarbeitung: :count',
     'packed_count' => 'Als verpackt markiert: :count',
     'order' => 'Bestellung',
     'order_date' => 'Bestelldatum',

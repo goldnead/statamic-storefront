@@ -134,7 +134,7 @@ class OrdersTest extends TestCase
         $this->editor(false);
         $this->get(cp_route('utilities.orders.delivery-note', ['order' => $order->id]))->assertForbidden();
         $this->get(cp_route('utilities.orders.packing-list'))->assertForbidden();
-        $this->post(cp_route('utilities.orders.packing-list.pack'), ['ids' => [$order->id]])->assertForbidden();
+        $this->post(cp_route('utilities.orders.packing-list.pack'), ['ids' => (string) $order->id])->assertForbidden();
         $this->get(cp_route('utilities.orders'))->assertForbidden();
         $this->getJson(cp_route('utilities.orders'))->assertForbidden();
         $this->postJson(cp_route('utilities.orders.actions.list'), ['selections' => [$order->id]])->assertForbidden();
@@ -168,8 +168,8 @@ class OrdersTest extends TestCase
         $this->editor();
         $this->getJson(cp_route('utilities.orders'))->assertOk()->assertJsonCount(0, 'data');
         $this->get(cp_route('utilities.orders.delivery-note', ['order' => $order->id]))->assertNotFound();
-        $this->get(cp_route('utilities.orders.packing-list', ['ids' => [$order->id]]))->assertOk()->assertDontSee('Eva Muster');
-        $this->post(cp_route('utilities.orders.packing-list.pack'), ['ids' => [$order->id]])->assertRedirect();
+        $this->get(cp_route('utilities.orders.packing-list', ['ids' => (string) $order->id]))->assertOk()->assertDontSee('Eva Muster');
+        $this->post(cp_route('utilities.orders.packing-list.pack'), ['ids' => (string) $order->id])->assertRedirect();
         $this->postJson(cp_route('utilities.orders.actions'), ['action' => 'pack_order', 'selections' => [$order->id]])->assertNotFound();
         $this->assertSame('paid', $order->refresh()->status);
     }
@@ -459,14 +459,89 @@ class OrdersTest extends TestCase
         $second->transition('packed');
         $this->editor();
         $this->get(cp_route('utilities.orders.packing-list'))->assertOk()->assertSee('Eva Muster')->assertDontSee('Tom Test');
-        $this->get(cp_route('utilities.orders.packing-list', ['ids' => [$second->id]]))
+        $this->get(cp_route('utilities.orders.packing-list', ['ids' => (string) $second->id]))
             ->assertOk()->assertSee('Tom Test')->assertDontSee('Eva Muster');
-        $this->get(cp_route('utilities.orders.packing-list', ['ids' => [$order->id, $second->id]]))
+        $this->get(cp_route('utilities.orders.packing-list', ['ids' => $order->id.','.$second->id]))
             ->assertOk()->assertSee(['Eva Muster', 'Tom Test', 'Alle als verpackt markieren'])
             ->assertSee('name="_token"', false)
             ->assertViewHas('rows', fn ($rows) => count($rows) === 2 && $rows['cd']['quantity'] === 4
                 && count($rows['cd']['orders']) === 2 && $rows['shirt-m']['quantity'] === 2)
             ->assertSeeInOrder(['<td>cd</td>', '<td>Music</td>', '<td class="number">4</td>', '<td class="number">2</td>'], false);
+    }
+
+    public function test_packing_list_submits_1200_orders_in_one_field_and_flashes_the_selection_once(): void
+    {
+        $first = $this->paid();
+        $payment = $first->payment;
+        for ($i = 2; $i <= 1200; $i++) {
+            $copy = $payment->replicate(['provider_id', 'checkout_key']);
+            $copy->provider_id = 'fake-'.$i;
+            $copy->save();
+            Order::create(['payment_id' => $copy->id]);
+        }
+
+        $this->editor();
+        $url = cp_route('utilities.orders.packing-list');
+        $ids = Order::orderBy('id')->pluck('id')->all();
+        $csv = implode(',', $ids);
+        $html = $this->get($url)->assertOk()->assertDontSee('name="ids[]"', false)->getContent();
+        preg_match_all('/name="ids" value="([^"]+)"/', $html, $fields);
+        $this->assertSame([$csv], $fields[1]);
+
+        $this->post(cp_route('utilities.orders.packing-list.pack'), ['ids' => $fields[1][0]])
+            ->assertRedirect($url)->assertSessionHas('packing_list_ids', $ids);
+        $this->assertSame(1200, Order::where('status', 'packed')->count());
+        $this->get($url)->assertOk()->assertViewHas('orders', fn ($orders) => $orders->modelKeys() === $ids);
+        $this->get($url)->assertOk()->assertViewHas('orders', fn ($orders) => $orders->isEmpty());
+    }
+
+    public function test_document_routes_reject_invalid_order_ids(): void
+    {
+        $order = $this->paid();
+        $this->editor();
+        $pack = cp_route('utilities.orders.packing-list.pack');
+        foreach ([true, [true], 1.5, -1, 'true', '1.5', '-1', '0', '1,,2', '1,2x', ''] as $ids) {
+            $this->postJson($pack, ['ids' => $ids])->assertUnprocessable();
+            if (is_string($ids) || is_array($ids)) {
+                $this->get(cp_route('utilities.orders.packing-list', ['ids' => $ids]))->assertUnprocessable();
+            }
+        }
+        $this->post($pack, ['ids' => '1,-1'])->assertUnprocessable();
+        $this->assertSame('paid', $order->refresh()->status);
+    }
+
+    public function test_pack_continues_after_a_listener_throws_on_the_first_commit(): void
+    {
+        $first = $this->paid();
+        $second = $this->duplicateOrder($first);
+        $this->editor();
+        $events = [];
+        Event::listen(OrderPacked::class, function (OrderPacked $event) use (&$events, $first) {
+            $events[] = $event->order->id;
+            if ($event->order->is($first)) {
+                throw new RuntimeException('Listener failed');
+            }
+        });
+
+        $this->post(cp_route('utilities.orders.packing-list.pack'), ['ids' => $first->id.','.$second->id])
+            ->assertRedirect()->assertSessionHas('packed_message', 'Als verpackt markiert: 2 Fehler bei der Verarbeitung: 1');
+        $this->assertSame([$first->id, $second->id], $events);
+        $this->assertSame('packed', $first->refresh()->status);
+        $this->assertSame('packed', $second->refresh()->status);
+        $this->assertDatabaseCount('shop_order_events', 2);
+    }
+
+    public function test_document_routes_require_both_order_tables(): void
+    {
+        $this->editor();
+        foreach (['shop_order_events', 'shop_orders'] as $table) {
+            Schema::rename($table, 'missing_table');
+            $message = __('storefront::orders.setup');
+            $this->getJson(cp_route('utilities.orders.delivery-note', ['order' => 1]))->assertStatus(503)->assertJsonPath('message', $message);
+            $this->getJson(cp_route('utilities.orders.packing-list'))->assertStatus(503)->assertJsonPath('message', $message);
+            $this->postJson(cp_route('utilities.orders.packing-list.pack'), ['ids' => '1'])->assertStatus(503)->assertJsonPath('message', $message);
+            Schema::rename('missing_table', $table);
+        }
     }
 
     public function test_pack_skips_shipped_and_logs_paid_transition_once(): void
@@ -475,12 +550,12 @@ class OrdersTest extends TestCase
         $second = $this->duplicateOrder($order);
         $second->transition('shipped');
         $this->editor();
-        $ids = ['ids' => [$order->id, $second->id]];
+        $ids = ['ids' => $order->id.','.$second->id];
         $url = cp_route('utilities.orders.packing-list.pack');
         $this->postJson($url)->assertUnprocessable();
-        $this->post($url, $ids)->assertRedirect(cp_route('utilities.orders.packing-list', $ids))
+        $this->post($url, $ids)->assertRedirect(cp_route('utilities.orders.packing-list'))
             ->assertSessionHas('packed_message', 'Als verpackt markiert: 1');
-        $this->get(cp_route('utilities.orders.packing-list', $ids))->assertOk()
+        $this->get(cp_route('utilities.orders.packing-list'))->assertOk()
             ->assertSeeText(['Als verpackt markiert: 1', 'Eva Muster', 'Tom Test'])->assertDontSee('Alle als verpackt markieren');
         $this->post($url, $ids)->assertSessionHas('packed_message', 'Als verpackt markiert: 0');
         $this->assertSame('packed', $order->refresh()->status);

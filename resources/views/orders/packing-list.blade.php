@@ -6,9 +6,7 @@
     @if ($orders->contains('status', 'paid'))
         <form method="post" action="{{ cp_route('utilities.orders.packing-list.pack') }}">
             @csrf
-            @foreach ($orders as $order)
-                <input type="hidden" name="ids[]" value="{{ $order->id }}">
-            @endforeach
+            <input type="hidden" name="ids" value="{{ $orders->implode('id', ',') }}">
             <button type="submit">{{ __('storefront::orders.pack_all') }}</button>
         </form>
     @endif
