@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Reuse return receipts on repeated form submissions and limit restocks to recorded sales per payment and SKU.
+- Prepare refunds after commit and allow only one confirmation per received return for the matching order and payment.
+- Keep withdrawal announcements pending in Payments when return tables are missing.
+
 - Scope Insights shipping revenue and currency choices to visible shop orders. Report average dispatch time in whole seconds and count open shipments at each period end for comparisons.
 - Submit packing list IDs in one validated field and keep the selection in the session across the redirect.
 - Pack each order independently so a failing event listener cannot interrupt subsequent orders.

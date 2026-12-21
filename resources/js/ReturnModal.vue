@@ -31,6 +31,7 @@ function show(row) {
     request(async () => {
         const { data } = await http.get(row.returnUrl);
         form.value = {
+            request_key: data.request_key,
             lines: data.lines.map(item => ({ ...item, quantity: 0, resellable: false })),
             note: '',
             refund: true,
@@ -42,6 +43,7 @@ function receive() {
     request(async () => {
         const { lines, note, refund } = form.value;
         const { data } = await http.post(order.value.returnUrl, {
+            request_key: form.value.request_key,
             lines: lines.map(({ payment_item_id, quantity, resellable }) => ({ payment_item_id, quantity, resellable })),
             note,
             refund,

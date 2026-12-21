@@ -15,13 +15,15 @@ use Illuminate\Support\Facades\Schema;
  * @property string $status
  * @property string|null $user_id
  * @property string|null $note
+ * @property string|null $request_key
+ * @property Carbon|null $refund_requested_at
  * @property Carbon|null $received_at
  */
 class ShopReturn extends Model
 {
     protected $guarded = [];
 
-    protected $casts = ['received_at' => 'datetime'];
+    protected $casts = ['received_at' => 'datetime', 'refund_requested_at' => 'datetime'];
 
     public static function available(): bool
     {

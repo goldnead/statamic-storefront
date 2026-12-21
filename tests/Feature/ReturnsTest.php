@@ -2,11 +2,14 @@
 
 namespace Goldnead\StatamicStorefront\Tests\Feature;
 
-use Goldnead\StatamicPayments\Events\PaymentPaid;
+use Goldnead\StatamicPayments\Contracts\PaymentGateway;
 use Goldnead\StatamicPayments\Events\WithdrawalConfirmed;
+use Goldnead\StatamicPayments\Legal\Withdrawals;
 use Goldnead\StatamicPayments\Models\Payment;
 use Goldnead\StatamicPayments\Models\Withdrawal;
+use Goldnead\StatamicPayments\Support\Fulfilment;
 use Goldnead\StatamicPayments\Support\RefundRequests;
+use Goldnead\StatamicPayments\Support\RemotePayment;
 use Goldnead\StatamicProducts\Models\ProductVariant;
 use Goldnead\StatamicStorefront\Events\ReturnReceived;
 use Goldnead\StatamicStorefront\Integrations\WebhookManager\OrderWebhooks;
@@ -36,12 +39,16 @@ class ReturnsTest extends TestCase
 
     private function shipment(bool $manage = true): Order
     {
+        $this->postJson('/!/storefront/cart/add', ['handle' => 'shirt-m'])->assertOk();
         $payment = $this->order();
         $payment->items()->where('product', 'cd')->update(['meta' => json_encode(['digital' => true])]);
         $item = $payment->items()->where('product', 'shirt-m')->sole();
-        $item->update(['quantity' => 2]);
+        $this->assertSame(2, $item->quantity);
         $this->shirt = $item->id;
-        PaymentPaid::dispatch($payment);
+        $gateway = $this->createStub(PaymentGateway::class);
+        $gateway->method('provider')->willReturn('fake');
+        $gateway->method('fetch')->willReturn(new RemotePayment($payment->provider_id, Payment::STATUS_PAID));
+        (new Fulfilment($gateway))->handle($payment->provider_id);
         $order = Order::sole();
         $order->transition('shipped');
         $this->url = cp_route('utilities.orders.returns', ['order' => $order->id]);
@@ -65,6 +72,118 @@ class ReturnsTest extends TestCase
         $this->app->instance(RefundRequests::class, $mock);
 
         return $mock;
+    }
+
+    public function test_replay_returns_same_preview_without_repeating_receipt_stock_or_mail(): void
+    {
+        $this->shipment();
+        Event::fake([ReturnReceived::class]);
+        $key = $this->getJson($this->url)->json('request_key');
+        $this->assertNotSame($key, $this->getJson($this->url)->json('request_key'));
+        $data = ['request_key' => $key, 'lines' => [$this->line()]];
+        $this->refunds()->expects($this->once())->method('preview')->willReturn(['token' => 'quote', 'amount' => '18 EUR']);
+        $first = $this->postJson($this->url, $data)->assertOk()->json();
+        $this->postJson($this->url, $data)->assertOk()->assertExactJson($first);
+        $this->assertSame($key, ShopReturn::sole()->request_key);
+        $this->assertDatabaseCount('shop_return_lines', 1);
+        $this->assertSame(4, ProductVariant::sole()->stock);
+        Event::assertDispatchedTimes(ReturnReceived::class, 1);
+        Mail::assertSent(ReturnNotice::class, 1);
+    }
+
+    public function test_confirm_requires_received_return_for_same_order_and_payment(): void
+    {
+        $order = $this->shipment();
+        $requests = $this->refunds();
+        $requests->method('preview')->willReturn(['token' => 'quote']);
+        $requests->expects($this->never())->method('confirm');
+        $this->postJson($this->url, ['lines' => [$this->line()]])->assertOk();
+        $return = ShopReturn::sole();
+        $key = "storefront.refund.$order->id";
+        $saved = session($key);
+        foreach (['payment_id', 'return_id'] as $field) {
+            $this->withSession([$key => [$field => 999] + $saved])
+                ->postJson($this->url.'/confirm', ['token' => 'quote'])->assertConflict();
+        }
+        $other = ShopReturn::create(['order_id' => $order->id + 1, 'status' => 'received']);
+        $this->withSession([$key => ['return_id' => $other->id] + $saved])
+            ->postJson($this->url.'/confirm', ['token' => 'quote'])->assertConflict();
+        $this->withSession([$key => $saved]);
+        $return->update(['status' => 'announced']);
+        $this->postJson($this->url.'/confirm', ['token' => 'quote'])->assertConflict();
+        $this->assertNull($return->refresh()->refund_requested_at);
+        $return->lines()->delete();
+        $return->delete();
+        $this->postJson($this->url.'/confirm', ['token' => 'quote'])->assertConflict();
+    }
+
+    public function test_confirm_claim_survives_session_replay(): void
+    {
+        $order = $this->shipment();
+        $requests = $this->refunds();
+        $requests->method('preview')->willReturn(['token' => 'quote']);
+        $requests->expects($this->once())->method('confirm');
+        $this->postJson($this->url, ['lines' => [$this->line()]])->assertOk();
+        $key = "storefront.refund.$order->id";
+        $saved = session($key);
+        $this->postJson($this->url.'/confirm', ['token' => 'quote'])->assertNoContent();
+        $this->assertNotNull(ShopReturn::sole()->refund_requested_at);
+        $this->withSession([$key => $saved])->postJson($this->url.'/confirm', ['token' => 'quote'])->assertConflict();
+    }
+
+    public function test_two_shirts_sold_partial_then_complete_return_restores_original_stock(): void
+    {
+        $initial = ProductVariant::sole()->stock;
+        $order = $this->shipment();
+        $this->assertSame($initial - 2, ProductVariant::sole()->stock);
+        $this->assertDatabaseHas('product_stock_movements', [
+            'payment_id' => $order->payment_id, 'handle' => 'shirt-m', 'type' => 'sale', 'quantity' => 2,
+        ]);
+        foreach ([$initial - 1, $initial] as $expected) {
+            $id = $this->postJson($this->url, ['lines' => [$this->line()], 'refund' => false])->assertOk()->json('return_id');
+            $this->assertSame($expected, ProductVariant::sole()->stock);
+            $this->assertDatabaseHas('shop_return_lines', ['return_id' => $id, 'restocked_quantity' => 1]);
+        }
+    }
+
+    public function test_disabled_stock_at_checkout_never_increases_stock(): void
+    {
+        config(['statamic-products.manage_stock' => false]);
+        $this->shipment();
+        config(['statamic-products.manage_stock' => true]);
+        $this->postJson($this->url, ['lines' => [$this->line()], 'refund' => false])->assertOk();
+        $this->assertSame(5, ProductVariant::sole()->stock);
+        $this->assertDatabaseMissing('product_stock_movements', ['type' => 'restock']);
+        $this->assertDatabaseHas('shop_return_lines', ['restocked_quantity' => 0]);
+    }
+
+    public function test_restock_cannot_exceed_original_sale_across_receipts(): void
+    {
+        $order = $this->shipment();
+        $order->payment->items()->whereKey($this->shirt)->update(['quantity' => 4]);
+        foreach ([1, 2, 1] as $quantity) {
+            $this->postJson($this->url, ['lines' => [$this->line($quantity)], 'refund' => false])->assertOk();
+        }
+        $this->assertSame([1, 1, 0], DB::table('shop_return_lines')->orderBy('id')->pluck('restocked_quantity')->all());
+        $this->assertSame(5, ProductVariant::sole()->stock);
+    }
+
+    public function test_payments_retries_pending_withdrawal_after_migration(): void
+    {
+        $order = $this->shipment();
+        $migration = require __DIR__.'/../../database/migrations/2026_12_21_010000_create_shop_returns.php';
+        $migration->down();
+        $withdrawal = Withdrawal::create([
+            'public_id' => 'W-RETURNS', 'payment_id' => $order->payment_id, 'name' => 'Eva',
+            'email' => 'buyer@example.org', 'contact' => 'buyer@example.org', 'order_reference' => 'fake-1',
+            'declared_at' => now(), 'confirmed_at' => now(), 'confirmation_event_pending' => true,
+        ]);
+        $payments = app(Withdrawals::class);
+        $this->assertTrue((bool) $payments->confirm($withdrawal)->confirmation_event_pending);
+        $migration->up();
+        $this->assertFalse((bool) $payments->confirm($withdrawal)->confirmation_event_pending);
+        $payments->confirm($withdrawal);
+        $this->assertSame($withdrawal->id, ShopReturn::sole()->withdrawal_id);
     }
 
     public function test_one_shirt_restocks_and_only_its_preview_can_be_confirmed_in_a_second_step(): void
@@ -201,7 +320,8 @@ class ReturnsTest extends TestCase
         Event::fake([ReturnReceived::class]);
         DB::beginTransaction();
         try {
-            $this->postJson($this->url, ['lines' => [$this->line()], 'refund' => false])->assertOk();
+            $this->refunds()->expects($this->never())->method('preview');
+            $this->postJson($this->url, ['lines' => [$this->line()]])->assertOk()->assertJsonMissingPath('preview');
             $this->assertSame('partially_returned', $order->refresh()->status);
         } finally {
             DB::rollBack();

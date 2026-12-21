@@ -8,7 +8,9 @@ use Goldnead\StatamicStorefront\Models\Order;
 use Goldnead\StatamicStorefront\Models\ShopReturn;
 use Goldnead\StatamicStorefront\Support\Returns;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Statamic\Facades\User;
 use Statamic\Http\Controllers\CP\CpController;
@@ -21,13 +23,14 @@ class ReturnsController extends CpController
     {
         $this->ensureReady();
 
-        return response()->json(['lines' => array_values($returns->remaining(Order::forCp()->findOrFail($order)))]);
+        return response()->json(['request_key' => (string) Str::uuid(), 'lines' => array_values($returns->remaining(Order::forCp()->findOrFail($order)))]);
     }
 
     public function receive(Request $request, int $order, Returns $returns)
     {
         $this->ensureReady();
         $data = $request->validate([
+            'request_key' => ['sometimes', 'uuid'],
             'lines' => ['required', 'array'],
             'lines.*.payment_item_id' => ['required', 'integer', 'distinct'],
             'lines.*.quantity' => ['required', 'integer', 'min:0'],
@@ -37,19 +40,28 @@ class ReturnsController extends CpController
         ]);
         $return = $returns->receive($order, $data, User::current()->getAuthIdentifier());
         $result = ['return_id' => $return->id];
-        if ($data['refund'] ?? true) {
-            try {
-                $payment = $return->order->payment;
-                $selection = $return->lines->map->only(['payment_item_id', 'quantity'])->all();
-                $preview = $this->refunds($payment)->preview($payment, $selection);
-                $request->session()->put("storefront.refund.$order", $preview['token']);
-                $result['preview'] = $preview;
-            } catch (Throwable $e) {
-                $result['error'] = $this->refundError($e);
-            }
+        $response = response()->json($result);
+        if (($data['refund'] ?? true) && ! $return->refund_requested_at) {
+            DB::afterCommit(function () use ($request, $order, $return, $response, $result) {
+                try {
+                    $payment = $return->order->payment;
+                    $key = "storefront.refund.$order";
+                    $saved = $request->session()->get($key);
+                    if (($saved['return_id'] ?? null) === $return->id && $saved['payment_id'] === $payment->id) {
+                        $result['preview'] = $saved['preview'];
+                    } else {
+                        $selection = $return->lines->map->only(['payment_item_id', 'quantity'])->all();
+                        $result['preview'] = $this->refunds($payment)->preview($payment, $selection);
+                        $request->session()->put($key, $result + ['payment_id' => $payment->id]);
+                    }
+                } catch (Throwable $e) {
+                    $result['error'] = $this->refundError($e);
+                }
+                $response->setData($result);
+            });
         }
 
-        return response()->json($result);
+        return $response;
     }
 
     public function confirm(Request $request, int $order)
@@ -58,9 +70,17 @@ class ReturnsController extends CpController
         $payment = Order::forCp()->findOrFail($order)->payment;
         $token = $request->validate(['token' => ['required', 'string']])['token'];
         $key = "storefront.refund.$order";
-        abort_unless($request->session()->get($key) === $token, 409, __('storefront::returns.refund_error'));
+        $saved = $request->session()->get($key);
+        abort_unless(($saved['preview']['token'] ?? null) === $token && $saved['payment_id'] === $payment->id,
+            409, __('storefront::returns.refund_error'));
         try {
-            $this->refunds($payment)->confirm($payment, $token);
+            $refunds = $this->refunds($payment);
+            // Claim before contacting Payments. A timeout can mean money already moved.
+            $claimed = ShopReturn::whereKey($saved['return_id'])->where('order_id', $order)
+                ->where('status', 'received')->whereNull('refund_requested_at')
+                ->update(['refund_requested_at' => now()]);
+            abort_unless($claimed === 1, 409, __('storefront::returns.refund_error'));
+            $refunds->confirm($payment, $token);
             $request->session()->forget($key);
         } catch (Throwable $e) {
             return response()->json(['message' => $this->refundError($e)], 409);

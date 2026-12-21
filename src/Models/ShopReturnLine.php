@@ -10,11 +10,12 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $payment_item_id
  * @property string $sku
  * @property int $quantity
+ * @property int|null $restocked_quantity
  * @property bool $resellable
  */
 class ShopReturnLine extends Model
 {
     protected $guarded = [];
 
-    protected $casts = ['resellable' => 'boolean', 'quantity' => 'integer'];
+    protected $casts = ['resellable' => 'boolean', 'quantity' => 'integer', 'restocked_quantity' => 'integer'];
 }

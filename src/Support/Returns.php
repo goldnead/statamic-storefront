@@ -42,6 +42,13 @@ class Returns
     {
         return DB::transaction(function () use ($orderId, $data, $userId) {
             $order = Order::forCp()->lockForUpdate()->findOrFail($orderId);
+            $key = $data['request_key'] ?? null;
+            if ($key && $existing = ShopReturn::where('request_key', $key)->first()) {
+                abort_unless($existing->order_id === $order->id, 409, __('storefront::returns.invalid'));
+
+                return $existing->setRelation('order', $order);
+            }
+
             $items = $this->remaining($order);
             $lines = [];
             foreach ($data['lines'] as $row) {
@@ -56,6 +63,7 @@ class Returns
                         'sku' => $items[$id]['sku'],
                         'quantity' => $quantity,
                         'resellable' => (bool) $row['resellable'],
+                        'restocked_quantity' => $row['resellable'] ? null : 0,
                     ];
                 }
             }
@@ -66,7 +74,7 @@ class Returns
             $return = ShopReturn::where('order_id', $order->id)->where('status', 'announced')->oldest('id')->first()
                 ?? new ShopReturn(['order_id' => $order->id]);
             $return->fill([
-                'status' => 'received', 'received_at' => now(), 'user_id' => $userId, 'note' => $data['note'] ?? null,
+                'request_key' => $key, 'status' => 'received', 'received_at' => now(), 'user_id' => $userId, 'note' => $data['note'] ?? null,
             ])->save();
             $return->lines()->createMany(array_values($lines));
 
@@ -87,7 +95,23 @@ class Returns
         foreach ($return->lines as $line) {
             if ($line->resellable) {
                 try {
-                    app(Inventory::class)->restock($line->sku, $line->quantity, 'Retoure #'.$return->id);
+                    DB::transaction(function () use ($return, $line) {
+                        // Products restocks carry a reason but no payment ID. Serialize
+                        // the per-order tally and the Products write together.
+                        Order::lockForUpdate()->findOrFail($return->order_id);
+                        $sold = DB::table('product_stock_movements')
+                            ->where('payment_id', $return->order->payment_id)
+                            ->where('handle', $line->sku)->where('type', 'sale')
+                            ->whereColumn('stock_after', '<', 'stock_before')->sum('quantity');
+                        $restocked = DB::table('shop_return_lines')
+                            ->whereIn('return_id', ShopReturn::select('id')->where('order_id', $return->order_id))
+                            ->where('sku', $line->sku)->sum('restocked_quantity');
+                        $quantity = min($line->quantity, max(0, $sold - $restocked));
+                        if ($quantity > 0) {
+                            app(Inventory::class)->restock($line->sku, $quantity, 'Retoure #'.$return->id);
+                        }
+                        $line->update(['restocked_quantity' => $quantity]);
+                    });
                 } catch (Throwable $e) {
                     Log::error('Storefront restock failed', ['return_id' => $return->id, 'sku' => $line->sku, 'quantity' => $line->quantity]);
                     report($e);

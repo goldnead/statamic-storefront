@@ -7,13 +7,19 @@ use Goldnead\StatamicStorefront\Models\Order;
 use Goldnead\StatamicStorefront\Models\ShopReturn;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use RuntimeException;
 
 class AnnounceReturn
 {
     public function handle(WithdrawalConfirmed $event): void
     {
-        if (! $event->payment || ! Schema::hasTable('shop_orders') || ! ShopReturn::available()) {
+        if (! $event->payment) {
             return;
+        }
+
+        // Payments rolls back its pending flag when a synchronous listener fails.
+        if (! Schema::hasTable('shop_orders') || ! ShopReturn::available()) {
+            throw new RuntimeException(__('storefront::returns.setup'));
         }
 
         DB::transaction(function () use ($event) {

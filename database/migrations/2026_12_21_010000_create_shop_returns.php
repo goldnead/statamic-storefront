@@ -15,6 +15,8 @@ return new class extends Migration
             $table->string('status')->default('announced');
             $table->string('user_id')->nullable();
             $table->text('note')->nullable();
+            $table->string('request_key', 64)->nullable()->unique();
+            $table->timestamp('refund_requested_at')->nullable();
             $table->timestamp('received_at')->nullable();
             $table->timestamps();
         });
@@ -26,6 +28,7 @@ return new class extends Migration
             $table->string('sku', 191);
             $table->unsignedInteger('quantity');
             $table->boolean('resellable');
+            $table->unsignedInteger('restocked_quantity')->nullable();
             $table->timestamps();
             $table->unique(['return_id', 'payment_item_id']);
         });

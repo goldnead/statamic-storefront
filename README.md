@@ -239,7 +239,10 @@ requires `manage storefront orders`. Enter quantities for physical items,
 mark resellable goods and optionally add an internal note. **Confirm receipt**
 rechecks remaining quantities under an order lock and uses the oldest open
 announcement or creates a new return. The order becomes `partially_returned`
-or `returned`. Resellable items go back into Products stock after commit.
+or `returned`. Repeating a submission with the same form UUID reuses the receipt.
+After commit, resellable quantities are capped at the stock actually deducted
+for that payment and SKU, less earlier restocks. Each line records the quantity
+restocked. Zero means no movement and null means processing is incomplete.
 Check the application log for failed restocks. Damaged goods remain recorded
 in the return lines without a stock movement.
 
@@ -254,6 +257,12 @@ Each receipt queues a notice in the checkout language. The Payments log uses
 retries. The optional Email Templates slug is the same and receives
 `{{ items }}`. The `Goldnead\StatamicStorefront\Events\ReturnReceived` event
 exposes `$event->return`. Webhook Manager registers `storefront.return_received`.
+
+#### Known limits for return notices
+
+A crash after SMTP accepts a message but before the log entry is saved can
+cause duplicate mail on retry. If queue submission fails, the error is
+reported and the receipt stays saved. No job is queued for automatic retry.
 
 ### Delivery notes and packing lists
 
