@@ -5,6 +5,8 @@ namespace Goldnead\StatamicStorefront\Tags;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Support\Products;
 use Goldnead\StatamicStorefront\Support\ShippingRates;
+use Illuminate\Support\Arr;
+use Illuminate\Validation\ValidationException;
 use Statamic\Tags\Tags;
 
 class ShopTags extends Tags
@@ -14,6 +16,32 @@ class ShopTags extends Tags
     public function cart()
     {
         return $this->parse(app(Cart::class)->view());
+    }
+
+    public function checkout()
+    {
+        $cart = app(Cart::class);
+        $view = $cart->view();
+        $old = Arr::only(old(), ['email', 'billing', 'different_shipping', 'shipping', 'shipping_method', 'consent']);
+        $country = data_get($old, ! empty($old['different_shipping']) ? 'shipping.country' : 'billing.country')
+            ?? data_get($old, 'billing.country')
+            ?? $this->params->get('country', 'DE');
+        $errors = session('errors')?->all() ?? [];
+        try {
+            $methods = app(ShippingRates::class)->forCart($cart, is_string($country) ? $country : '');
+        } catch (ValidationException $exception) {
+            $methods = [];
+            $errors = array_unique([...$errors, ...$exception->validator->errors()->all()]);
+        }
+
+        return $this->parse($view + [
+            'action' => route('statamic.storefront.checkout'),
+            'shipping_methods' => $methods ?? [],
+            'errors' => array_map(fn ($message) => ['message' => $message], $errors),
+            'old' => $old,
+            'submit' => __('storefront::messages.checkout.submit'),
+            'consent_text' => $view['requires_consent'] ? __('storefront::messages.checkout.consent') : null,
+        ]);
     }
 
     public function cartCount(): int

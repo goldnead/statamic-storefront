@@ -19,9 +19,55 @@ class Cart
         return DB::table('storefront_carts')->where('expires_at', '>', now());
     }
 
+    public function tokenHash(): string
+    {
+        return hash('sha256', (string) request()->cookie(self::COOKIE));
+    }
+
+    public function currentId(): ?int
+    {
+        return $this->current()->value('id');
+    }
+
+    public function clearPaid(int $id): void
+    {
+        DB::transaction(function () use ($id) {
+            $cart = DB::table('storefront_carts')->where('id', $id);
+            if ($cart->lockForUpdate()->first()) {
+                DB::table('storefront_cart_lines')->where('cart_id', $id)->delete();
+                $cart->delete();
+            }
+        });
+    }
+
+    public function subtractPaid(int $id, array $quantities): void
+    {
+        DB::transaction(function () use ($id, $quantities) {
+            $cart = DB::table('storefront_carts')->where('id', $id);
+            if (! $cart->lockForUpdate()->first()) {
+                return;
+            }
+
+            $lines = DB::table('storefront_cart_lines')->where('cart_id', $id);
+            foreach ($quantities as $handle => $quantity) {
+                $line = (clone $lines)->where('handle', $handle);
+                $remaining = (int) $line->value('quantity') - $quantity;
+                if ($remaining <= 0) {
+                    $line->delete();
+                } else {
+                    $line->update(['quantity' => $remaining, 'updated_at' => now()]);
+                }
+            }
+
+            if (! $lines->exists()) {
+                $cart->delete();
+            }
+        });
+    }
+
     private function current(): Builder
     {
-        return $this->active()->where('token_hash', hash('sha256', (string) request()->cookie(self::COOKIE)));
+        return $this->active()->where('token_hash', $this->tokenHash());
     }
 
     private function renew(?int $id, string $token, ?string $user = null): int
@@ -131,7 +177,7 @@ class Cart
             $amount = $row->quantity * $item['amount_cent'];
             $lines[] = [
                 'handle' => $row->handle, 'name' => $item['name'], 'quantity' => $row->quantity, 'available' => $item['available'],
-                'currency' => $item['currency'], 'unit_amount_cent' => $item['amount_cent'], 'unit_amount' => $item['amount'],
+                'currency' => $item['currency'], 'digital' => $item['digital'], 'unit_amount_cent' => $item['amount_cent'], 'unit_amount' => $item['amount'],
                 'line_amount_cent' => $amount, 'line_amount' => Products::format($amount, $item['currency']),
             ];
         }
@@ -139,6 +185,7 @@ class Cart
 
         return [
             'lines' => $lines,
+            'requires_consent' => in_array(true, array_column($lines, 'digital'), true),
             'unavailable' => $unavailable,
             'total_amount_cent' => $total,
             'total_amount' => Products::format($total, $lines[0]['currency'] ?? config('statamic-payments.currency', 'EUR')),

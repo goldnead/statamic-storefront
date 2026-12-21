@@ -133,6 +133,64 @@ when the discounted subtotal reaches the threshold. No physical lines means
 `null` before country or method validation. Unsupported countries and unknown
 methods raise a Laravel `ValidationException`.
 
+## Checkout and order confirmation
+
+Use the `shop:checkout` pair on an uncached page. It exposes the cart data,
+`action`, `shipping_methods`, `errors`, `old`, `requires_consent`, `consent_text`
+and the translated `submit` label. The initial `country` defaults to DE. Old
+address fields take precedence after validation. Escape customer input and
+configured shipping labels when rendering them.
+
+This example uses one address for billing and delivery.
+
+```antlers
+{{ shop:checkout country="DE" }}
+    {{ errors }}<p role="alert">{{ message | entities }}</p>{{ /errors }}
+    {{ lines }}<p>{{ quantity }} × {{ name | entities }} {{ line_amount }}</p>{{ /lines }}
+    <form method="post" action="{{ action }}"
+        onsubmit="this.elements.shipping_quote.value = this.querySelector('input[name=shipping_method]:checked').dataset.cent">
+        {{ csrf_field }}
+        <input type="hidden" name="shipping_quote">
+        <label>Email <input type="email" name="email" value="{{ old:email | entities }}" required></label>
+        <label>Name <input name="billing[name]" value="{{ old:billing:name | entities }}" required></label>
+        <label>Street <input name="billing[line1]" value="{{ old:billing:line1 | entities }}" required></label>
+        <label>Postal code <input name="billing[postal_code]" value="{{ old:billing:postal_code | entities }}" required></label>
+        <label>City <input name="billing[city]" value="{{ old:billing:city | entities }}" required></label>
+        <label>Country <input name="billing[country]" value="{{ old:billing:country | entities }}" maxlength="2" required></label>
+        {{ shipping_methods }}
+            <label><input type="radio" name="shipping_method" value="{{ handle | entities }}" data-cent="{{ amount_cent }}" required
+                {{ if old:shipping_method == handle }}checked{{ /if }}> {{ label | entities }} {{ amount }}</label>
+        {{ /shipping_methods }}
+        {{ if requires_consent }}
+            <label><input type="checkbox" name="consent" value="1" required> {{ consent_text }}</label>
+        {{ /if }}
+        <button type="submit">{{ submit }}</button>
+    </form>
+{{ /shop:checkout }}
+```
+
+For separate delivery, submit `different_shipping=1` and the same fields under
+`shipping[...]`. Both addresses accept `name`, `company`, `line1`, `line2`,
+`postal_code`, `city` and a two-letter `country`. Provide a name or company.
+The second street line is optional. Pickup ignores delivery fields. Submit the displayed price of the
+selected method in cents as `shipping_quote` (the example uses JavaScript).
+If the server calculates a different price, the form shows the new rates
+for the submitted destination. The customer must submit again before
+`/!/storefront/checkout` redirects to Payments.
+Use nonnumeric product handles and SKUs for the Payments quantity map.
+
+Only physical products can currently enter the cart. The consent fields
+remain empty for those orders. The checkout uses a cache lock per cart.
+Use a shared lock-capable cache across application servers.
+
+On `PaymentPaid`, Storefront subtracts the ordered quantities once and
+queues the confirmation. Run an asynchronous Laravel queue worker for up to
+five attempts. The sync driver runs once without automatic retries.
+A recorded sent confirmation prevents further sends. The payment log kind and optional
+Email Templates slug are `storefront_order_confirmation`. Keep `{{ items }}`
+(including shipping), `{{ address }}` (or pickup) and `{{ total }}` in custom
+templates. The fallback Blade view is `statamic-storefront::mail.order`.
+
 ## Development
 
 Run `php8.3 -d memory_limit=-1 vendor/bin/phpunit` with SQLite enabled.

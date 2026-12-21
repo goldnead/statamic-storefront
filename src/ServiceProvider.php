@@ -3,6 +3,7 @@
 namespace Goldnead\StatamicStorefront;
 
 use Goldnead\BrandContext\Settings\SettingsRegistry;
+use Goldnead\StatamicStorefront\Integrations\EmailTemplates\OrderTemplate;
 use Goldnead\StatamicStorefront\Support\Settings;
 use Illuminate\Console\Scheduling\Schedule;
 use Statamic\Facades\Permission;
@@ -34,6 +35,7 @@ class ServiceProvider extends AddonServiceProvider
     public function bootAddon()
     {
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+        $this->app->booted(fn () => app(OrderTemplate::class)->register());
     }
 
     protected function schedule(Schedule $schedule): void
