@@ -7,7 +7,7 @@ use Throwable;
 
 class OrderTemplate
 {
-    private const SLUG = 'storefront_order_confirmation';
+    protected const SLUG = 'storefront_order_confirmation';
 
     private const FACADE = '\Goldnead\EmailTemplates\Facades\EmailTemplates';
 
@@ -25,7 +25,7 @@ class OrderTemplate
         }
 
         app('email-templates.registry')->register([
-            'slug' => self::SLUG,
+            'slug' => static::SLUG,
             'addon' => 'Storefront',
             'title' => fn () => __('storefront::messages.checkout.subject'),
             'trigger' => fn () => __('storefront::messages.checkout.trigger'),
@@ -48,7 +48,7 @@ class OrderTemplate
         }
 
         try {
-            $template = $facade::resolve(self::SLUG);
+            $template = $facade::resolve(static::SLUG);
             if (! $template || trim($template->body) === '') {
                 return null;
             }
