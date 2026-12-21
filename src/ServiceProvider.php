@@ -8,16 +8,27 @@ use Goldnead\StatamicStorefront\Http\Controllers\OrderDocumentsController;
 use Goldnead\StatamicStorefront\Http\Controllers\OrdersController;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\OrderTemplate;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\ShippingTemplate;
+use Goldnead\StatamicStorefront\Integrations\Insights\DaysToShip;
+use Goldnead\StatamicStorefront\Integrations\Insights\OpenShipments;
+use Goldnead\StatamicStorefront\Integrations\Insights\ShippingRevenue;
 use Goldnead\StatamicStorefront\Integrations\WebhookManager\OrderWebhooks;
 use Goldnead\StatamicStorefront\Support\Settings;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Statamic\Facades\Permission;
 use Statamic\Facades\Utility;
 use Statamic\Providers\AddonServiceProvider;
+use Throwable;
 
 class ServiceProvider extends AddonServiceProvider
 {
+    private const INSIGHTS_METRICS = [
+        OpenShipments::class => 'shop.open_shipments',
+        DaysToShip::class => 'shop.days_to_ship',
+        ShippingRevenue::class => 'shop.shipping_revenue',
+    ];
+
     protected $vite = [
         'hotFile' => __DIR__.'/../dist/hot',
         'publicDirectory' => 'dist',
@@ -47,6 +58,7 @@ class ServiceProvider extends AddonServiceProvider
 
     public function bootAddon()
     {
+        $this->registerInsightsMetrics();
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->app->booted(function () {
             app(OrderTemplate::class)->register();
@@ -89,6 +101,31 @@ class ServiceProvider extends AddonServiceProvider
                         $router->post('actions/list', [OrderActionsController::class, 'bulkActions'])->name('actions.list');
                     });
                 });
+        });
+    }
+
+    protected function registerInsightsMetrics(): void
+    {
+        $this->app->booted(function (): void {
+            $facade = '\Goldnead\StatamicInsights\Facades\Insights';
+            if (! class_exists($facade)) {
+                return;
+            }
+
+            try {
+                $manager = $facade::getFacadeRoot();
+                if (! is_object($manager) || ! method_exists($manager, 'registerMetric')) {
+                    return;
+                }
+
+                foreach (self::INSIGHTS_METRICS as $class => $handle) {
+                    $manager->registerMetric($class, $handle);
+                }
+            } catch (Throwable $e) {
+                Log::warning('statamic-storefront: could not register Insights metrics.', [
+                    'exception' => $e->getMessage(),
+                ]);
+            }
         });
     }
 

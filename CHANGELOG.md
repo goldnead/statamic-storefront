@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Scope Insights shipping revenue and currency choices to visible shop orders. Report average dispatch time in whole seconds and count open shipments at each period end for comparisons.
 - Submit packing list IDs in one validated field and keep the selection in the session across the redirect.
 - Pack each order independently so a failing event listener cannot interrupt subsequent orders.
 - Show the migration notice on order document routes when either order table is missing.
@@ -27,6 +28,7 @@
 
 ### Added
 
+- Show open shipments, days to ship and shipping revenue in the Shop group when Statamic Insights is installed.
 - Print price-free A4 delivery notes and SKU totals for selected or paid orders. Mark paid orders as packed from the packing list.
 
 - Manage physical orders in the Control Panel with a status filter, payment links, tracking details and a history of status changes.

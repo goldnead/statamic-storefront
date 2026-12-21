@@ -244,6 +244,16 @@ Use **Print** for either document. **Mark all as packed** records the change
 for listed orders still paid and skips the rest. The same selection reopens
 with the number changed. Printing alone leaves statuses unchanged.
 
+## Shipping metrics in Insights
+
+With Statamic Insights installed, the **Shop** group offers three metrics.
+
+- **Open shipments** (`shop.open_shipments`) counts orders paid by the end of the period and still awaiting shipment then. Cancellations take effect at the recorded order event. This snapshot has no time series.
+- **Days to ship** (`shop.days_to_ship`) averages elapsed time for orders shipped during the selected period, rounded to whole seconds. The clock starts at payment or, if that timestamp is missing, at order creation. An empty period has no average.
+- **Shipping revenue** (`shop.shipping_revenue`) sums shipping lines for payments marked `paid` during the selected period with a matching, non-cancelled order. It uses the selected currency or the Payments default and reports amounts in minor units.
+
+All three metrics and the currency selector follow the CP order listing’s brand scope. Insights is optional. If the orders migration is pending, the metrics report themselves unavailable and return zero when queried directly.
+
 ## Development
 
 Run `php8.3 -d memory_limit=-1 vendor/bin/phpunit` with SQLite enabled.

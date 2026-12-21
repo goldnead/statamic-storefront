@@ -2,6 +2,8 @@ includes:
     - vendor/larastan/larastan/extension.neon
 
 parameters:
+    scanFiles:
+        - tests/Fakes/insights-contracts.php
     bootstrapFiles:
         - tests/phpstan.php
     level: 5
