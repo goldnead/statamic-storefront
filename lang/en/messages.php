@@ -18,6 +18,8 @@ return [
     'checkout' => [
         'submit' => 'Place order and pay',
         'busy' => 'Your order is already being processed.',
+        'already_paid' => 'Your order is already paid. The confirmation will arrive by email.',
+        'still_open' => 'The payment you started is still open and keeps the goods reserved for you. Complete it there or try again later.',
         'check_cart' => 'Please review your cart.',
         'unavailable' => 'The payment could not be started right now. Please try again in a moment.',
         'payable_changed' => 'The subtotal after discounts is now :amount. Please review your order.',

@@ -25,7 +25,9 @@ class CartTest extends TestCase
     {
         parent::setUp();
         DB::connection()->getSchemaBuilder()->enableForeignKeyConstraints();
-        $this->loadMigrationsFrom(__DIR__.'/../../vendor/goldnead/statamic-products/database/migrations');
+        foreach (['statamic-products', 'statamic-payments'] as $package) {
+            $this->loadMigrationsFrom(__DIR__."/../../vendor/goldnead/$package/database/migrations");
+        }
         $this->loadMigrationsFrom(__DIR__.'/../../database/migrations');
         $this->product = Product::create(['handle' => 'cd', 'type' => 'physical', 'amount_cent' => 1500, 'name' => 'Music', 'stock' => 5, 'stock_held' => 2]);
         $this->withCredentials();

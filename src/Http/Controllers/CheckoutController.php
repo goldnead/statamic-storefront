@@ -3,6 +3,7 @@
 namespace Goldnead\StatamicStorefront\Http\Controllers;
 
 use Goldnead\StatamicPayments\Support\Checkout;
+use Goldnead\StatamicPayments\Support\CheckoutGuard;
 use Goldnead\StatamicPayments\Support\Discount;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Support\Products;
@@ -97,9 +98,14 @@ class CheckoutController
         $discount = $view['coupon'] === null ? null
             : new Discount($view['coupon'], $view['discount_cent'], __('storefront::messages.coupon.discount'));
 
+        // Turning back at the provider leads here again, with the cart as it was.
+        $start = fn () => $checkout->start($products, $buyer, discount: $discount, details: $details, shipping: $shipping, cancelUrl: url()->previous());
+
         try {
-            // Turning back at the provider leads here again, with the cart as it was.
-            $result = $checkout->start($products, $buyer, discount: $discount, details: $details, shipping: $shipping, cancelUrl: url()->previous());
+            $result = $start();
+            if (! $result && $checkout->refusal() === CheckoutGuard::message('stock') && $this->closeEarlier($cart, $checkout, $id)) {
+                $result = $start();
+            }
         } catch (InvalidArgumentException $exception) {
             report($exception);
             $result = null;
@@ -117,6 +123,22 @@ class CheckoutController
         }
 
         return redirect()->away($result->checkoutUrl);
+    }
+
+    /**
+     * The goods may be reserved by this buyer's own earlier checkout. The
+     * provider closes it before a new one starts, so nobody pays twice.
+     */
+    private function closeEarlier(Cart $cart, Checkout $checkout, int $id): bool
+    {
+        $earlier = $cart->reserving($id);
+        foreach ($earlier as $payment) {
+            if (! $checkout->close($payment)) {
+                throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.'.($payment->isPaid() ? 'already_paid' : 'still_open'))]);
+            }
+        }
+
+        return $earlier->isNotEmpty();
     }
 
     private function addressRules(string $key): array

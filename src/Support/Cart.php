@@ -4,6 +4,8 @@ namespace Goldnead\StatamicStorefront\Support;
 
 use Goldnead\StatamicOffers\ServiceProvider as OffersProvider;
 use Goldnead\StatamicOffers\Support\CartCoupon;
+use Goldnead\StatamicPayments\Models\Payment;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
@@ -124,7 +126,7 @@ class Cart
                 $quantity += (int) $previous;
             }
             if ($quantity > 0) {
-                $this->validateLine($handle, $quantity, $add ? $id : null);
+                $this->validateLine($handle, $quantity, $id, $add);
             }
 
             $user = auth()->id();
@@ -140,9 +142,33 @@ class Cart
         });
     }
 
-    private function validateLine(string $handle, int $quantity, ?int $cartId): void
+    /**
+     * Unpaid checkouts this cart started that still reserve goods.
+     *
+     * @return Collection<int, Payment>
+     */
+    public function reserving(int $id): Collection
+    {
+        return Payment::query()->where('stock_status', 'held')->whereNull('fulfilled_at')
+            ->whereIn('status', [Payment::STATUS_INITIATED, Payment::STATUS_OPEN])
+            ->where('meta->storefront_cart_id', $id)->get();
+    }
+
+    /** What a buyer reserved before turning back at the provider is still available to them. */
+    private function find(string $handle, int $quantity, ?int $cartId): ?array
     {
         $item = $this->products->find($handle);
+        if ($cartId !== null && $item && $item['available'] !== null && $quantity > $item['available']) {
+            $own = (int) $this->reserving($cartId)->sum(fn (Payment $payment) => $payment->meta['storefront_cart_lines'][$handle] ?? 0);
+            $item = $own ? $this->products->find($handle, own: $own) : $item;
+        }
+
+        return $item;
+    }
+
+    private function validateLine(string $handle, int $quantity, ?int $cartId, bool $add): void
+    {
+        $item = $this->find($handle, $quantity, $cartId);
         if (! $item) {
             throw ValidationException::withMessages(['handle' => __('storefront::messages.cart.invalid')]);
         }
@@ -155,7 +181,7 @@ class Cart
             throw ValidationException::withMessages(['quantity' => __('storefront::messages.cart.maximum', compact('max'))]);
         }
 
-        if ($cartId !== null) {
+        if ($add && $cartId !== null) {
             $others = DB::table('storefront_cart_lines')->where('cart_id', $cartId)->where('handle', '!=', $handle);
             foreach ($others->pluck('handle') as $other) {
                 $currency = $this->products->find($other)['currency'] ?? null;
@@ -215,7 +241,7 @@ class Cart
         $lines = $unavailable = [];
         $rows = DB::table('storefront_cart_lines')->where('cart_id', $id)->orderBy('id')->get();
         foreach ($rows as $row) {
-            $item = $this->products->find($row->handle);
+            $item = $this->find($row->handle, $row->quantity, $id);
             if (! $item || $item['sold_out'] || ($lines && $item['currency'] !== $lines[0]['currency'])) {
                 $unavailable[] = $row->handle;
 

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A buyer who turned back at the provider with the last unit was locked out by their own reservation until that checkout expired (24 hours at Stripe). What their open checkout reserves now stays available in their own cart. Ordering again closes the old checkout at the provider first. If it was paid meanwhile, that order is fulfilled and no second payment starts. If the provider keeps it open, the buyer is told so.
+
+### Changed
+
+- Requires statamic-payments 1.36, which can close an open checkout.
+
 ## [0.4.2] - 2026-12-22
 
 ### Fixed

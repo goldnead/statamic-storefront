@@ -18,6 +18,8 @@ return [
     'checkout' => [
         'submit' => 'Zahlungspflichtig bestellen',
         'busy' => 'Deine Bestellung wird bereits bearbeitet.',
+        'already_paid' => 'Deine Bestellung ist schon bezahlt. Die Bestätigung kommt per E-Mail.',
+        'still_open' => 'Deine angefangene Zahlung ist noch offen und hält die Ware für dich zurück. Schließe sie dort ab oder versuche es später noch einmal.',
         'check_cart' => 'Bitte prüfe deinen Warenkorb.',
         'unavailable' => 'Die Zahlung konnte gerade nicht gestartet werden. Bitte versuche es gleich noch einmal.',
         'payable_changed' => 'Der Warenwert nach Rabatt beträgt jetzt :amount. Bitte prüfe deine Bestellung.',
