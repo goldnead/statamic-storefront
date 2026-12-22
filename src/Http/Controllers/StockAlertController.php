@@ -63,7 +63,8 @@ class StockAlertController
             'token_hash' => hash('sha256', $token),
             'locale' => Str::limit(app()->getLocale(), 10, ''),
             'site' => $site,
-            'page_url' => $local ? $previous : null,
+            // A feed link may have opened the page with another size preselected.
+            'page_url' => $local ? preg_replace('/([?&]variant=)[^&#]*/', '${1}'.rawurlencode($handle), $previous) : null,
         ];
         $key = compact('email', 'handle');
         // An expired request may still be waiting for the daily cleanup.

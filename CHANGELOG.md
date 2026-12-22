@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
+### Fixed
+
+- Link back-in-stock mails to the requested variant when the page was opened with another one preselected.
+
+## [0.4.0] - 2026-12-22
+
 ### Added
 
 - Add Google product and variant JSON-LD, an optional Merchant Center feed at `/shop-feed.xml` and the `storefront:feed-check` command.
