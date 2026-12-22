@@ -32,6 +32,8 @@
 
 ### Added
 
+- Add double opt-in back-in-stock alerts for sold-out products and variants with a publishable form, queued notifications and automatic deletion.
+
 - Record partial and full returns on shipped orders, including withdrawal announcements, resellable stock, receipt emails and an optional two-step item refund through Payments.
 - Publish the return receipt event to Webhook Manager and report the brand-scoped return rate in Insights.
 
