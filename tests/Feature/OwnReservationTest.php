@@ -15,6 +15,8 @@ use Goldnead\StatamicProducts\Models\ProductVariant;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Tests\TestCase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use Statamic\Facades\Antlers;
 
 /** The buyer turned back at the provider, and their own open checkout holds the last unit. */
@@ -22,7 +24,7 @@ class OwnReservationTest extends TestCase
 {
     use InteractsWithCheckout;
 
-    /** @var PaymentGateway&ClosesCheckout&object{status: array<string, string>, closable: bool, down: bool} */
+    /** @var PaymentGateway&ClosesCheckout&object{status: array<string, string>, closable: bool, down: bool, silent: bool} */
     private object $provider;
 
     private function lastUnit(int $stock = 1): Payment
@@ -36,8 +38,13 @@ class OwnReservationTest extends TestCase
 
             public bool $down = false;
 
+            public bool $silent = false;
+
             public function createPayment(array $payload): CheckoutSession
             {
+                if ($this->silent) {
+                    throw new ProviderUnavailable('timeout');
+                }
                 $id = 'fake-'.(count($this->status) + 1);
                 $this->status[$id] = Payment::STATUS_OPEN;
 
@@ -153,23 +160,78 @@ class OwnReservationTest extends TestCase
         $this->provider->status['fake-1'] = Payment::STATUS_PAID;
 
         $this->from('/kasse')->post(self::URL, $this->form)->assertRedirect('/kasse')
-            ->assertSessionHasErrors(['checkout' => __('storefront::messages.checkout.already_paid')]);
+            ->assertSessionHasErrors(['checkout' => CheckoutGuard::message('already_paid')]);
         $this->assertSame(1, Payment::count());
         $this->assertTrue($first->fresh()->isPaid());
         $this->assertSame([0, 0], $this->stock());
         $this->assertDatabaseCount('storefront_cart_lines', 0);
     }
 
-    public function test_a_checkout_the_provider_keeps_open_stays_reserved(): void
+    public function test_nobody_pays_twice_while_there_is_more_in_stock(): void
+    {
+        $first = $this->lastUnit(5);
+        $this->later();
+
+        // Not paid: the old checkout ends, so only the new one can be paid.
+        $this->from('/kasse')->post(self::URL, $this->form)->assertRedirect('https://example.org/fake-2');
+        $this->assertSame(Payment::STATUS_EXPIRED, $first->fresh()->status);
+        $this->assertSame([5, 1], $this->stock());
+
+        // Paid in the other tab, and the webhook is late.
+        $this->later();
+        $this->provider->status['fake-2'] = Payment::STATUS_PAID;
+        $this->from('/kasse')->post(self::URL, $this->form)->assertRedirect('/kasse')
+            ->assertSessionHasErrors(['checkout' => CheckoutGuard::message('already_paid')]);
+        $this->assertSame(2, Payment::count());
+        $this->assertSame([4, 0], $this->stock());
+    }
+
+    public function test_a_checkout_the_provider_keeps_open_is_where_the_same_order_leads(): void
     {
         $first = $this->lastUnit();
         $this->later();
         $this->provider->closable = false;
 
+        $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-1');
+
+        // A different order cannot have the unit, and the buyer reads why.
+        $this->form['shipping']['line1'] = 'Gasse 3';
         $this->from('/kasse')->post(self::URL, $this->form)->assertRedirect('/kasse')
-            ->assertSessionHasErrors(['checkout' => __('storefront::messages.checkout.still_open')]);
+            ->assertSessionHasErrors(['checkout' => CheckoutGuard::message('still_open')]);
         $this->assertSame(1, Payment::count());
         $this->assertSame('held', $first->fresh()->stock_status);
+    }
+
+    public function test_an_order_the_provider_never_answered_is_asked_again(): void
+    {
+        $this->lastUnit(2);
+        $this->provider->silent = true;
+        $this->form['shipping']['line1'] = 'Gasse 3';
+        $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasErrors('checkout');
+        ProductVariant::where('sku', 'shirt-m')->update(['stock' => 1]);
+        $this->provider->silent = false;
+        $this->later();
+
+        $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-2');
+        $this->assertSame(2, Payment::count());
+        $this->assertSame([1, 1], $this->stock());
+    }
+
+    /** A captcha token works once, and one submit is one attempt. */
+    public function test_one_submit_passes_the_door_once(): void
+    {
+        $this->lastUnit();
+        $this->later();
+        RateLimiter::clear('statamic-payments.checkout.email|'.sha1($this->form['email']));
+        config([
+            'statamic-payments.protection.captcha.provider' => 'turnstile',
+            'statamic-payments.protection.captcha.secret' => 'secret',
+            'statamic-payments.protection.rate_limit.per_email' => 1,
+        ]);
+        Http::fakeSequence()->push(['success' => true])->whenEmpty(Http::response(['success' => false]));
+
+        $this->from('/kasse')->post(self::URL, ['cf-turnstile-response' => 'once'] + $this->form)
+            ->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-2');
     }
 
     public function test_an_outage_while_closing_starts_no_second_payment(): void

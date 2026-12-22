@@ -4,7 +4,9 @@
 
 ### Fixed
 
-- A buyer who turned back at the provider with the last unit was locked out by their own reservation until that checkout expired (24 hours at Stripe). What their open checkout reserves now stays available in their own cart. Ordering again closes the old checkout at the provider first. If it was paid meanwhile, that order is fulfilled and no second payment starts. If the provider keeps it open, the buyer is told so.
+- A buyer who turned back at the provider with the last unit was locked out by their own reservation until that checkout expired (24 hours at Stripe). What their open checkout reserves now stays available in their own cart.
+- A buyer who came back after more than five minutes and ordered again could end up with two payable checkouts, or pay a second time when the first payment had not been reported yet. Ordering again now closes the old checkout at the provider first. If it was paid meanwhile, that order is fulfilled and no second payment starts. If the provider keeps it open, the same order leads back to it.
+- A coupon with one use left no longer disappears from the cart when its buyer turns back at the provider. Needs statamic-offers 1.24.
 
 ### Changed
 

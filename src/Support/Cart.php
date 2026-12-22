@@ -143,13 +143,13 @@ class Cart
     }
 
     /**
-     * Unpaid checkouts this cart started that still reserve goods.
+     * Checkouts this cart started that were neither paid nor ended.
      *
      * @return Collection<int, Payment>
      */
-    public function reserving(int $id): Collection
+    public function unpaid(int $id): Collection
     {
-        return Payment::query()->where('stock_status', 'held')->whereNull('fulfilled_at')
+        return Payment::query()->whereNull('fulfilled_at')
             ->whereIn('status', [Payment::STATUS_INITIATED, Payment::STATUS_OPEN])
             ->where('meta->storefront_cart_id', $id)->get();
     }
@@ -159,7 +159,7 @@ class Cart
     {
         $item = $this->products->find($handle);
         if ($cartId !== null && $item && $item['available'] !== null && $quantity > $item['available']) {
-            $own = (int) $this->reserving($cartId)->sum(fn (Payment $payment) => $payment->meta['storefront_cart_lines'][$handle] ?? 0);
+            $own = (int) $this->unpaid($cartId)->where('stock_status', 'held')->sum(fn (Payment $payment) => $payment->meta['storefront_cart_lines'][$handle] ?? 0);
             $item = $own ? $this->products->find($handle, own: $own) : $item;
         }
 
@@ -198,7 +198,7 @@ class Cart
             $cart = $this->current()->lockForUpdate()->first();
             if ($cart && property_exists($cart, 'coupon_code') && trim($code) !== '' && mb_strlen($code) <= 191) {
                 [$lines] = $this->contents($cart->id);
-                $quote = $this->quoteCoupon($code, $lines);
+                $quote = $this->quoteCoupon($code, $lines, $cart->id);
                 if ($quote !== null) {
                     DB::table('storefront_carts')->where('id', $cart->id)
                         ->update(['coupon_code' => $quote['code'], 'updated_at' => now()]);
@@ -218,7 +218,7 @@ class Cart
         }
     }
 
-    private function quoteCoupon(?string $code, array $lines): ?array
+    private function quoteCoupon(?string $code, array $lines, ?int $cartId): ?array
     {
         if ($code === null || ! $lines || ! class_exists(CartCoupon::class) || ! app()->providerIsLoaded(OffersProvider::class)) {
             return null;
@@ -231,7 +231,9 @@ class Cart
             'price_bound' => $line['price_bound'],
         ], $lines);
 
-        $quote = CartCoupon::quote($code, $items, $lines[0]['currency']);
+        // The buyer's own open checkout may hold the last use. Offers before 1.24 ignores the argument.
+        $own = $this->unpaid((int) $cartId)->filter(fn (Payment $payment) => strcasecmp((string) $payment->discount_code, trim($code)) === 0)->count();
+        $quote = CartCoupon::quote($code, $items, $lines[0]['currency'], $own);
 
         return empty($quote['code']) ? null : $quote;
     }
@@ -264,7 +266,7 @@ class Cart
         $cart = $this->current()->first();
         [$lines, $unavailable] = $cart ? $this->contents($cart->id) : [[], []];
         $code = $cart->coupon_code ?? null;
-        $quote = $this->quoteCoupon($code, $lines);
+        $quote = $this->quoteCoupon($code, $lines, $cart->id ?? null);
         $discount = $quote['discount_cent'] ?? 0;
         $currency = $lines[0]['currency'] ?? config('statamic-payments.currency', 'EUR');
         $total = array_sum(array_column($lines, 'line_amount_cent'));
