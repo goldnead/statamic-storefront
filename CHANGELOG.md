@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-22
+
+### Fixed
+
+- A buyer who turns back at Mollie or Stripe without paying returns to the checkout page with the cart intact. Before, they landed on the thank-you page, which said the payment was being checked.
+
+### Changed
+
+- Requires statamic-payments 1.35, where Stripe can be switched on with `STATAMIC_PAYMENTS_PROVIDER=stripe`.
+
 ## [0.4.1] - 2026-12-22
 
 ### Fixed

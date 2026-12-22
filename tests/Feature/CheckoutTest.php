@@ -7,6 +7,7 @@ use Goldnead\StatamicPayments\Events\PaymentPaid;
 use Goldnead\StatamicPayments\Models\Payment;
 use Goldnead\StatamicPayments\Models\PaymentCommunication;
 use Goldnead\StatamicPayments\Support\CheckoutGuard;
+use Goldnead\StatamicPayments\Support\CheckoutSession;
 use Goldnead\StatamicPayments\Support\PaymentLog;
 use Goldnead\StatamicProducts\Models\Product;
 use Goldnead\StatamicStorefront\Integrations\EmailTemplates\OrderTemplate;
@@ -289,6 +290,18 @@ class CheckoutTest extends TestCase
         $this->withCookie('storefront_cart', $token);
         $this->assertSame($payment->id, $this->order()->id);
         $this->assertSame(Payment::STATUS_OPEN, $payment->fresh()->status);
+    }
+
+    public function test_turning_back_at_the_provider_leads_to_the_checkout(): void
+    {
+        $gateway = $this->createMock(PaymentGateway::class);
+        $gateway->method('provider')->willReturn('fake');
+        $gateway->expects($this->once())->method('createPayment')
+            ->with($this->callback(fn (array $payload) => $payload['cancelUrl'] === url('/kasse')))
+            ->willReturn(new CheckoutSession('fake-1', 'https://example.org/pay'));
+        $this->app->instance(PaymentGateway::class, $gateway);
+
+        $this->from('/kasse')->order();
     }
 
     public function test_gateway_exception_returns_form_error(): void
