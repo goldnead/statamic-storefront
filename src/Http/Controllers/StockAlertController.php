@@ -36,7 +36,8 @@ class StockAlertController
             })->exists()) {
                 $email = Str::lower($request->input('email'));
                 $key = 'storefront:confirmation:'.hash('sha256', $email);
-                Cache::lock($key.':lock', 10)->get(function () use ($key, $request, $email, $handle, $item, $site) {
+                // Wait, so a second product for the same address is not dropped.
+                Cache::lock($key.':lock', 10)->block(12, function () use ($key, $request, $email, $handle, $item, $site) {
                     if (! RateLimiter::tooManyAttempts($key, 3)) {
                         $this->subscribe($request, $email, $handle, $item['name'], $key, $site->handle());
                     }
