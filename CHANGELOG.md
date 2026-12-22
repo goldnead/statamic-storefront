@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add Google product and variant JSON-LD, an optional Merchant Center feed at `/shop-feed.xml` and the `storefront:feed-check` command.
+
 ### Fixed
 
 - Reuse return receipts on repeated form submissions and limit restocks to recorded sales per payment and SKU.

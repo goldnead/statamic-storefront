@@ -63,6 +63,38 @@ Add the `product_handle` fieldtype to an entry blueprint to select an active
 physical product. It stores a string. A field named `merch` exposes the same
 data through `{{ merch }}{{ name }} {{ amount }}{{ /merch }}`.
 
+## Google
+
+Set `storefront.catalogue.collection` to the handle of a routed collection.
+Leave it null to disable both outputs. Publish one entry per product and site.
+The default fields are `product` (parent handle), `images` (Statamic assets or
+paths on the public disk) and `description` (plain text or HTML string).
+Override them with `catalogue.product_field`, `catalogue.images_field`,
+`catalogue.images_disk` and `catalogue.description_field` in storefront.php.
+The brand falls back from `catalogue.brand` to `shop_name` to the current site name.
+
+Place `{{ shop:structured_data handle="shirt" }}` once on the product page.
+Use `preorder="true"` for preorders. The tag also supports downloads.
+A single DE shipping method named `standard` supplies the shipping cost for
+one unit, including its free shipping threshold. Pickup is excluded.
+
+Enable `storefront.feed.enabled` to expose `GET /shop-feed.xml`. Run
+`php8.3 artisan storefront:feed-check` in the intended site and brand context
+to list omissions without using the cache. It exits with 1 for omissions.
+The feed includes active physical goods with a published page and public
+image URL, including sold-out SKUs. The cache lasts five minutes per site,
+brand mode and reader ID. Products' `forBrand()` uses Payments'
+`Brands::only()` with `Brands::readerId()`. Configure Brand Context to select
+the site's brand. Multi-brand installations without a current brand return
+no products, including in the console. The display brand does not select rows.
+
+Before submission, check the [Merchant Center specification](https://support.google.com/merchants/answer/7052112?hl=en).
+Supply descriptions and verify that `identifier_exists=no` applies to your
+goods. Products with assigned identifiers need their actual identifiers.
+Variants share the entry URL. [Google's variant guidelines](https://developers.google.com/search/docs/appearance/structured-data/product-variants)
+require distinct URLs that preselect each variant. Sites need to implement
+that selection and adapt the exported links before relying on variant indexing.
+
 ## Cart and forms
 
 Keep personalized cart data and CSRF forms out of shared static caches.

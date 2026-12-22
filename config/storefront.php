@@ -2,6 +2,15 @@
 
 return [
     'shop_name' => null,
+    'catalogue' => [
+        'collection' => null,
+        'product_field' => 'product',
+        'images_field' => 'images',
+        'images_disk' => 'public',
+        'description_field' => 'description',
+        'brand' => null,
+    ],
+    'feed' => ['enabled' => false],
     // Retained for callers of the scaffold config. The cart reads cart.lifetime_days.
     'cart_lifetime_days' => 30,
     'cart' => [

@@ -2,6 +2,7 @@
 
 namespace Goldnead\StatamicStorefront\Tags;
 
+use Goldnead\StatamicStorefront\Google\StructuredData;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Support\Products;
 use Goldnead\StatamicStorefront\Support\ShippingRates;
@@ -54,6 +55,11 @@ class ShopTags extends Tags
         $methods = app(ShippingRates::class)->forCart(app(Cart::class), (string) $this->params->get('country', ''));
 
         return $methods ? $this->parseLoop($methods) : $this->parseNoResults();
+    }
+
+    public function structuredData(): string
+    {
+        return app(StructuredData::class)->script((string) $this->params->get('handle'), $this->params->bool('preorder'));
     }
 
     public function product()
