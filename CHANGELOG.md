@@ -8,6 +8,11 @@
 
 ### Fixed
 
+- Reject coupon code `0` and check the discounted subtotal when checkout receives `payable_quote`.
+- Clean invalid feed characters, link directly to variants and preselect available SKUs. Report missing image files and missing brand context in `feed-check`.
+- Limit stock confirmations per address, send them after the response and use the form site's language and trusted URLs. Restrict signups to the current brand.
+- Keep stock alerts during temporary catalogue failures and inactivity. Isolate recipient failures and coordinate cancellation and claim recovery with delivery.
+
 - Reuse return receipts on repeated form submissions and limit restocks to recorded sales per payment and SKU.
 - Prepare refunds after commit and allow only one confirmation per received return for the matching order and payment.
 - Keep withdrawal announcements pending in Payments when return tables are missing.

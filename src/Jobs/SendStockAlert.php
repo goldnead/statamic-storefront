@@ -8,7 +8,6 @@ use Goldnead\StatamicStorefront\Support\Products;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Traits\Localizable;
 use RuntimeException;
@@ -28,19 +27,19 @@ class SendStockAlert implements ShouldQueue
 
     public function handle(Products $products): void
     {
-        Cache::lock('storefront:stock-alert:'.$this->alertId, 120)->block(5, function () use ($products) {
+        StockAlert::deliveryLock($this->alertId)->block(5, function () use ($products) {
             $alert = $this->reservation()->first();
             if (! $alert) {
                 return;
             }
 
             $item = $products->find($alert->handle);
-            if (! $item || $alert->confirmed_at < now()->subMonthsNoOverflow(12)->toDateTimeString()) {
+            if ($alert->confirmed_at < now()->subMonthsNoOverflow(12)->toDateTimeString() || (! $item && $alert->discontinued())) {
                 $this->reservation()->delete();
 
                 return;
             }
-            if ($item['available'] !== null && $item['available'] <= 0) {
+            if (! $item || ($item['available'] !== null && $item['available'] <= 0)) {
                 $this->releaseClaim();
 
                 return;

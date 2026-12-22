@@ -4,9 +4,11 @@ namespace Goldnead\StatamicStorefront\Tests\Feature;
 
 use Goldnead\StatamicPayments\Support\Catalogue;
 use Goldnead\StatamicProducts\Models\Product;
+use Goldnead\StatamicStorefront\Google\ProductPages;
 use Goldnead\StatamicStorefront\Tests\TestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
 use Statamic\Events\EntryBlueprintFound;
 use Statamic\Facades\Antlers;
 use Statamic\Facades\AssetContainer;
@@ -160,6 +162,7 @@ class GoogleTest extends TestCase
         $manager->id = 1;
         $this->get('/shop-feed.xml')->assertOk()->assertSee('alpha')->assertDontSee('beta');
         $manager->id = null;
+        $this->artisan('storefront:feed-check')->expectsOutputToContain(__('storefront::feed.brand'))->assertFailed();
         $this->get('/shop-feed.xml')->assertOk()->assertDontSee('<item>', false);
     }
 
@@ -179,5 +182,50 @@ class GoogleTest extends TestCase
         $this->get('/shop-feed.xml')->assertOk()->assertSee('https://img.example.org/music.jpg');
         Site::setCurrent('de');
         $this->get('/shop-feed.xml')->assertOk()->assertDontSee('<item>', false);
+    }
+
+    public function test_feed_sanitizes_xml_and_invalid_utf8(): void
+    {
+        config(['storefront.shop_name' => "A\x01B\xffC\u{ffff}🌿"]);
+        $this->product('cd')->update(['name' => "X\x00Y\x0bZ"]);
+        $xml = simplexml_load_string($this->get('/shop-feed.xml')->assertOk()->getContent());
+        $this->assertSame('AB'.mb_scrub("\xff", 'UTF-8').'C🌿', (string) $xml->channel->title);
+        $g = $xml->channel->item->children('http://base.google.com/ns/1.0');
+        $this->assertSame('XYZ', (string) $g->title);
+        $this->assertSame('AB'.mb_scrub("\xff", 'UTF-8').'C🌿', (string) $g->brand);
+    }
+
+    public function test_variant_links_and_selection(): void
+    {
+        $product = $this->product('tee');
+        foreach (['small', 'large'] as $i => $sku) {
+            $product->variants()->create(['sku' => $sku, 'options' => ['size' => $sku], 'stock' => $i]);
+        }
+        $form = function ($sku) {
+            request()->merge(['variant' => $sku]);
+
+            return (string) Antlers::parse('{{ shop:add_form handle="tee" }}', trusted: true);
+        };
+        $this->assertStringContainsString('value="large" selected', $form('large'));
+        $this->assertStringNotContainsString('selected', $form('small'));
+        $this->assertStringNotContainsString('selected', $form('other'));
+        $this->assertSame(url('/shop/tee').'?variant=large', $this->structured('tee')['hasVariant'][1]['offers']['url']);
+        $this->get('/shop-feed.xml')->assertOk()->assertSee('/shop/tee?variant=small');
+        $this->assertSame('https://shop.test/p?a=b&variant=a%2Bb#top', ProductPages::variantUrl('https://shop.test/p?a=b#top', 'a+b'));
+    }
+
+    public function test_feed_check_checks_disk_and_container_only_in_command(): void
+    {
+        $disk = Storage::fake('public', ['url' => 'https://img.test']);
+        AssetContainer::make('covers')->disk('public')->save();
+        $this->product('disc', images: ['a.jpg', 'b.jpg']);
+        $this->product('book', images: ['covers::cover.jpg']);
+        $disk->put('a.jpg', 'a');
+        $this->get('/shop-feed.xml')->assertOk()->assertSee('b.jpg')->assertSee('cover.jpg');
+        $this->artisan('storefront:feed-check')->expectsOutputToContain('disc  '.__('storefront::feed.file'))
+            ->expectsOutputToContain('book  '.__('storefront::feed.file'))->assertFailed();
+        $disk->put('b.jpg', 'b');
+        $disk->put('cover.jpg', 'c');
+        $this->artisan('storefront:feed-check')->assertSuccessful();
     }
 }

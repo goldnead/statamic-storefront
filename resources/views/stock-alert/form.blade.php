@@ -1,5 +1,6 @@
 <form method="post" action="{{ route('statamic.storefront.stock-alert') }}">
     @csrf
+    <input type="hidden" name="site" value="{{ $site }}">
     @if ($variants)
         <label>{{ __('storefront::messages.variant') }}
             <select name="handle" required>

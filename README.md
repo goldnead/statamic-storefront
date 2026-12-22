@@ -80,7 +80,10 @@ one unit, including its free shipping threshold. Pickup is excluded.
 
 Enable `storefront.feed.enabled` to expose `GET /shop-feed.xml`. Run
 `php8.3 artisan storefront:feed-check` in the intended site and brand context
-to list omissions without using the cache. It exits with 1 for omissions.
+to list omissions without using the cache. The command also checks image files on
+the configured disk and in asset containers. It skips external URLs. It exits
+with 1 for omissions, missing files or a missing current brand in multi-brand
+mode. Feed requests do not check file existence.
 The feed includes active physical goods with a published page and public
 image URL, including sold-out SKUs. The cache lasts five minutes per site,
 brand mode and reader ID. Products' `forBrand()` uses Payments'
@@ -91,9 +94,11 @@ no products, including in the console. The display brand does not select rows.
 Before submission, check the [Merchant Center specification](https://support.google.com/merchants/answer/7052112?hl=en).
 Supply descriptions and verify that `identifier_exists=no` applies to your
 goods. Products with assigned identifiers need their actual identifiers.
-Variants share the entry URL. [Google's variant guidelines](https://developers.google.com/search/docs/appearance/structured-data/product-variants)
-require distinct URLs that preselect each variant. Sites need to implement
-that selection and adapt the exported links before relying on variant indexing.
+Feed links and JSON-LD offer URLs include `variant=<sku>` for each variant.
+`{{ shop:add_form }}` preselects the requested SKU when it belongs to the
+product and is in stock. Your site must display the selected variant's price
+on arrival and update it when the selection changes. See
+[Google's variant guidelines](https://developers.google.com/search/docs/appearance/structured-data/product-variants).
 
 ## Back in stock
 
@@ -107,8 +112,13 @@ or shared static cache.
 Use a product handle or an individual SKU. The form only lists sold-out
 variants. It disappears when nothing is sold out or the alerts table is missing.
 The POST action at `/!/storefront/stock-alert` accepts `email`, `handle`, a CSRF
-token and an empty `website` honeypot. It allows five requests per minute and
-shows the same inbox message for new and existing requests. Only a same-host
+token, the hidden `site` handle and an empty `website` honeypot. Missing or
+unknown handles for the site fall back to the default site. The site supplies
+the language and absolute base URL for emails. Set `APP_URL` for relative
+site URLs. Only products visible to the current brand can receive signups.
+Confirmation emails run after the response, up to three per hour per address
+across all products. The action allows five requests per minute and
+shows the same inbox message for new and existing requests. Only a same-origin
 previous URL can become the product link in the notification.
 
 One address can subscribe once per handle across the installation. After ten
@@ -120,7 +130,8 @@ Run Laravel's scheduler and a queue worker for asynchronous queues. Every ten
 minutes `storefront:send-stock-alerts` checks availability and queues confirmed
 alerts. The worker checks stock again and deletes each subscription after
 delivery. The cancellation link then reports that the subscription has ended.
-Claims older than one hour are retried. A crash between delivery and deletion
+Claims older than one hour are retried once the delivery lock is free.
+Temporary catalogue failures and inactive products keep their subscriptions. A crash between delivery and deletion
 can result in a duplicate. Daily `storefront:prune-carts` removes unconfirmed
 requests after seven days and confirmed requests after twelve months.
 
@@ -189,7 +200,7 @@ when no code is set.
 
 POST `code` to `/!/storefront/cart/coupon` (10 attempts per minute) or POST
 to `/!/storefront/cart/coupon/remove` (30 per minute). Responses follow the
-cart routes above. All rejected codes share the validation key `coupon`
+cart routes above. Empty codes and `0` are rejected. All rejected codes share the validation key `coupon`
 and message. A rejected replacement leaves the current code in place.
 
 Cart JSON, `shop:cart` and `shop:checkout` expose the stored `coupon` or null,
@@ -258,6 +269,7 @@ This example uses one address for billing and delivery.
         onsubmit="this.elements.shipping_quote.value = this.querySelector('input[name=shipping_method]:checked').dataset.cent">
         {{ csrf_field }}
         <input type="hidden" name="shipping_quote">
+        <input type="hidden" name="payable_quote" value="{{ payable_cent }}">
         <label>Email <input type="email" name="email" value="{{ old:email | entities }}" required></label>
         <label>Name <input name="billing[name]" value="{{ old:billing:name | entities }}" required></label>
         <label>Street <input name="billing[line1]" value="{{ old:billing:line1 | entities }}" required></label>
@@ -284,6 +296,11 @@ selected method in cents as `shipping_quote` (the example uses JavaScript).
 If the server calculates a different price, the form shows the new rates
 for the submitted destination. The customer must submit again before
 `/!/storefront/checkout` redirects to Payments.
+We recommend sending `payable_quote` with the displayed merchandise subtotal
+in cents after discounts and before shipping. If the subtotal has changed,
+for example after removing a coupon in another tab, checkout returns a
+`payable_quote` error. Omitting the field skips this check.
+
 Use nonnumeric product handles and SKUs for the Payments quantity map.
 
 Only physical products can currently enter the cart. The consent fields
@@ -405,3 +422,11 @@ Run `php8.3 -d memory_limit=-1 vendor/bin/phpunit` with SQLite enabled.
 The suite uses an in-memory database and requires no payment credentials.
 
 After Composer installation, run `npm ci && npm run build` with Node 22 to rebuild the Control Panel bundle in `dist/build`.
+
+## Known limitations
+
+- The feed uses the root route `/shop-feed.xml`. Path-based multisite URLs
+  such as `/de/shop-feed.xml` are unsupported.
+- If an administrator deletes a coupon or changes its scope in the same
+  second that Payments creates the payment, the applied discount and the
+  recorded coupon use may disagree.

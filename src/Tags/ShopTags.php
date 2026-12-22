@@ -9,6 +9,7 @@ use Goldnead\StatamicStorefront\Support\Products;
 use Goldnead\StatamicStorefront\Support\ShippingRates;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
+use Statamic\Facades\Site;
 use Statamic\Tags\Tags;
 
 class ShopTags extends Tags
@@ -100,7 +101,7 @@ class ShopTags extends Tags
             return '';
         }
 
-        return view('statamic-storefront::stock-alert.form', compact('variants', 'handle'))->render();
+        return view('statamic-storefront::stock-alert.form', compact('variants', 'handle') + ['site' => Site::current()->handle()])->render();
     }
 
     public function addForm(): string
@@ -130,7 +131,8 @@ class ShopTags extends Tags
             if ($page['variants']) {
                 $field = '<select required name="handle" aria-label="'.e(__('storefront::messages.variant')).'">';
                 foreach ($page['variants'] as $variant) {
-                    $field .= '<option value="'.e($variant['sku']).'"'.($variant['sold_out'] ? ' disabled' : '').'>'.e($variant['label'].' ('.$variant['amount'].')').'</option>';
+                    $selected = ! $variant['sold_out'] && request('variant') === $variant['sku'];
+                    $field .= '<option value="'.e($variant['sku']).'"'.($variant['sold_out'] ? ' disabled' : '').($selected ? ' selected' : '').'>'.e($variant['label'].' ('.$variant['amount'].')').'</option>';
                 }
                 $field .= '</select>';
             }

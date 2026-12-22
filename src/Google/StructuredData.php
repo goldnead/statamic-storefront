@@ -25,7 +25,7 @@ class StructuredData
         foreach ($group['items'] as $item) {
             $products[] = array_filter([
                 '@type' => 'Product', 'sku' => $item['sku'], 'name' => $item['name'],
-                'image' => $group['images'], 'offers' => $this->offer($item, $group['url'], $preorder),
+                'image' => $group['images'], 'offers' => $this->offer($item, $item['url'] ?? $group['url'], $preorder),
             ], filled(...)) + $item['axes'];
             $axes += $item['axes'];
         }

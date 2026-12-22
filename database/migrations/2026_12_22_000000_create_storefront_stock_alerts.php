@@ -12,6 +12,7 @@ return new class extends Migration
             $table->id();
             $table->string('email', 255);
             $table->string('handle', 191);
+            $table->string('site')->nullable();
             $table->string('locale', 10);
             $table->char('token_hash', 64)->unique();
             $table->text('page_url')->nullable();

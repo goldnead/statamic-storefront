@@ -3,19 +3,37 @@
 namespace Goldnead\StatamicStorefront\Tests\Feature;
 
 use Goldnead\StatamicProducts\Models\Product;
+use Goldnead\StatamicStorefront\Jobs\ConfirmStockAlert;
 use Goldnead\StatamicStorefront\Jobs\SendStockAlert;
 use Goldnead\StatamicStorefront\Mail\StockAlertMail;
 use Goldnead\StatamicStorefront\Models\StockAlert;
+use Goldnead\StatamicStorefront\Support\Products;
 use Goldnead\StatamicStorefront\Tests\TestCase;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Mail\Mailer;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Statamic\Facades\Antlers;
+use Statamic\Facades\Site;
 
 class StockAlertTest extends TestCase
 {
-    use InteractsWithCheckout;
+    use InteractsWithCheckout { setUp as private setUpCheckout; }
+
+    protected function setUp(): void
+    {
+        $this->setUpCheckout();
+        // Multiple HTTP requests share one application and its termination callbacks.
+        Bus::withoutDispatchingAfterResponses();
+        Site::setSites(['default' => ['url' => '/', 'locale' => 'de_DE'], 'english' => ['url' => 'https://en.example.org/', 'locale' => 'en_US']]);
+        Site::setCurrent('default');
+    }
 
     private const ALERT = '/!/storefront/stock-alert';
 
@@ -147,6 +165,9 @@ class StockAlertTest extends TestCase
         $this->assertDatabaseCount('storefront_stock_alerts', 1);
         Product::where('handle', 'cd')->update(['active' => false]);
         $this->artisan(self::SEND)->assertSuccessful();
+        $this->assertDatabaseCount('storefront_stock_alerts', 1);
+        Product::where('handle', 'cd')->delete();
+        $this->artisan(self::SEND)->assertSuccessful();
         $this->assertDatabaseCount('storefront_stock_alerts', 0);
     }
 
@@ -216,11 +237,149 @@ class StockAlertTest extends TestCase
         $this->travel(8)->days();
         $this->post($mail->confirmUrl)->assertNotFound();
         app()->setLocale('en');
-        $this->post(self::ALERT, self::DATA)->assertSee('Check your inbox');
+        $this->post(self::ALERT, self::DATA + ['site' => 'english'])->assertSee('Check your inbox');
         $this->assertSame('en', StockAlert::sole()->locale);
         $new = Mail::sent(StockAlertMail::class)->last();
         $this->assertSame('Confirm your stock alert for Music', $new->subject);
         $this->post($new->confirmUrl)->assertOk()->assertSee('Thank you!');
         $this->assertNotNull(StockAlert::sole()->confirmed_at);
+    }
+
+    public function test_confirmation_limit_across_products(): void
+    {
+        foreach (range(1, 4) as $i) {
+            Product::create(['handle' => "cd$i", 'name' => 'Music', 'type' => 'physical', 'amount_cent' => 100, 'stock' => 0]);
+            $this->post(self::ALERT, ['handle' => "cd$i", 'email' => $i === 4 ? 'buyer@example.org' : self::DATA['email']])->assertOk()->assertSee('Schau in dein Postfach');
+        }
+        Mail::assertSent(StockAlertMail::class, 3);
+        $this->travel(61)->minutes();
+        $this->post(self::ALERT, ['handle' => 'cd4'] + self::DATA)->assertOk();
+        Mail::assertSent(StockAlertMail::class, 4);
+    }
+
+    public function test_brand_limits_products_and_variants(): void
+    {
+        Product::query()->update(['brand_id' => 1, 'stock' => 0]);
+        Product::where('handle', 'shirt')->firstOrFail()->variants()->update(['stock' => 0]);
+        $brand = \Mockery::mock();
+        $brand->shouldReceive('multiBrandEnabled', 'hasCurrent')->andReturn(true);
+        $brand->shouldReceive('currentId')->andReturn(2);
+        app()->instance('brand-context', $brand);
+        foreach (['cd', 'shirt-m'] as $handle) {
+            $this->post(self::ALERT, ['handle' => $handle] + self::DATA)->assertOk();
+        }
+        Mail::assertNothingSent();
+        Product::query()->update(['brand_id' => 2]);
+        $this->post(self::ALERT, ['handle' => 'shirt-m'] + self::DATA)->assertOk();
+        Mail::assertSent(StockAlertMail::class, 1);
+    }
+
+    public function test_sync_failure_is_reported_and_next_recipient_receives_mail(): void
+    {
+        $this->subscribe();
+        $this->post(self::ALERT, ['email' => 'next@example.org'] + self::DATA);
+        StockAlert::query()->update(['confirmed_at' => now()]);
+        $this->stock(2);
+        Exceptions::fake();
+        $fake = Mail::getFacadeRoot();
+        Mail::swap(\Mockery::mock(Mailer::class));
+        Mail::shouldReceive('to')->with('buyer@example.org')->andThrow(new \RuntimeException('rejected'));
+        Mail::shouldReceive('to')->with('next@example.org')->andReturn($fake->to('next@example.org'));
+        $this->artisan(self::SEND)->assertSuccessful();
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'rejected');
+        $this->assertSame('buyer@example.org', StockAlert::sole()->email);
+        $fake->assertSent(StockAlertMail::class, 3);
+    }
+
+    public function test_resolver_miss_keeps_subscription_until_retired_or_deleted(): void
+    {
+        $this->subscribe();
+        $variant = Product::where('handle', 'shirt')->firstOrFail()->variants()->firstOrFail();
+        $variant->update(['stock' => 0]);
+        $this->post(self::ALERT, ['handle' => 'shirt-m'] + self::DATA);
+        $this->mock(Products::class)->shouldReceive('find')->andReturn(null);
+        $this->artisan(self::SEND)->assertSuccessful();
+        $this->assertSame(2, StockAlert::count());
+        $claim = now()->toDateTimeString();
+        StockAlert::query()->update(['confirmed_at' => now(), 'claimed_at' => $claim]);
+        $run = fn () => StockAlert::all()->each(fn ($a) => app()->call([new SendStockAlert($a->id, $claim), 'handle']));
+        $run();
+        $this->assertSame(2, StockAlert::whereNull('claimed_at')->count());
+        $variant->update(['retired' => true]);
+        Product::where('handle', 'cd')->delete();
+        StockAlert::query()->update(['claimed_at' => $claim]);
+        $run();
+        $this->assertSame(0, StockAlert::count());
+    }
+
+    public function test_confirmation_runs_after_response_without_queue(): void
+    {
+        Bus::fake();
+        $this->stock(0);
+        $this->post(self::ALERT, self::DATA)->assertOk();
+        Mail::assertNothingSent();
+        Bus::assertDispatchedAfterResponse(ConfirmStockAlert::class, 1);
+        $this->assertFalse(is_subclass_of(ConfirmStockAlert::class, ShouldQueue::class));
+    }
+
+    public function test_untrusted_host_and_unknown_site_use_app_url(): void
+    {
+        config(['app.url' => 'https://trusted.example.org']);
+        $this->stock(0);
+        $this->from('https://evil.example.org/spam')->post('https://evil.example.org'.self::ALERT, self::DATA + ['site' => 'bad'])->assertOk();
+        $mail = Mail::sent(StockAlertMail::class)->first();
+        foreach ([$mail->confirmUrl, $mail->unsubscribeUrl] as $link) {
+            $this->assertStringStartsWith('https://trusted.example.org/', $link);
+        }
+        $this->assertNull(StockAlert::sole()->page_url);
+        $this->assertSame('default', StockAlert::sole()->site);
+        $this->post(str_replace('https://trusted.example.org', 'http://proxy.test', $mail->unsubscribeUrl))->assertOk();
+        $this->assertSame(0, StockAlert::count());
+    }
+
+    public function test_claim_recovery_and_unsubscribe_respect_delivery_lock(): void
+    {
+        $mail = $this->subscribe();
+        $alert = StockAlert::sole();
+        $alert->forceFill(['claimed_at' => now()->subHours(2)])->save();
+        $lock = Cache::lock('storefront:stock-alert:'.$alert->id, 120);
+        $lock->get(fn () => $this->artisan(self::SEND)->run());
+        $this->assertNotNull($alert->refresh()->claimed_at);
+        $held = false;
+        DB::listen(function ($event) use ($lock, &$held) {
+            if (str_starts_with($event->sql, 'delete from "storefront_stock_alerts"')) {
+                $held = ! $lock->get();
+            }
+        });
+        $this->post($mail->unsubscribeUrl)->assertOk();
+        $this->assertTrue($held);
+    }
+
+    public function test_form_site_controls_mail_language_and_worker_links(): void
+    {
+        Site::setCurrent('english');
+        $this->stock(0);
+        $form = (string) Antlers::parse('{{ shop:stock_alert_form handle="cd" }}', trusted: true);
+        $this->assertStringContainsString('name="site" value="english"', $form);
+        Site::setCurrent('default');
+        $this->post(self::ALERT, self::DATA + ['site' => 'english'])->assertOk()->assertSee('Check your inbox');
+        $this->assertSame('english', StockAlert::sole()->site);
+        $mail = Mail::sent(StockAlertMail::class)->first();
+        $this->assertSame('Confirm your stock alert for Music', $mail->subject);
+        $this->assertStringStartsWith('https://en.example.org/', $mail->confirmUrl);
+        $this->post($mail->confirmUrl)->assertOk();
+        app()->setLocale('de');
+        $this->stock(2);
+        $this->artisan(self::SEND)->assertSuccessful();
+        $notice = Mail::sent(StockAlertMail::class)->last();
+        $this->assertNull($notice->confirmUrl);
+        $this->assertStringStartsWith('https://en.example.org/', $notice->unsubscribeUrl);
+        $this->assertSame(__('storefront::alerts.available', ['product' => 'Music'], 'en'), $notice->subject);
+    }
+
+    public function test_links_ignore_the_path_of_a_site(): void
+    {
+        Site::setSites(['de' => ['name' => 'De', 'url' => 'https://example.org/de/', 'locale' => 'de_DE']]);
+        $this->assertSame('https://example.org', StockAlert::baseUrl('de'));
     }
 }

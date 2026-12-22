@@ -207,4 +207,23 @@ class CouponTest extends TestCase
             $migration->up();
         }
     }
+
+    public function test_zero_coupon_is_rejected(): void
+    {
+        $this->coupon(['code' => '0']);
+        $this->postJson(self::COUPON, ['code' => '0'])->assertJsonValidationErrors('coupon');
+        $this->assertSame(0, app(Cart::class)->view()['discount_cent']);
+    }
+
+    public function test_payable_quote_tracks_coupon_changes_and_removal(): void
+    {
+        $this->coupon();
+        $this->postJson(self::COUPON, ['code' => 'SAVE'])->assertOk();
+        $this->postJson(self::URL, ['payable_quote' => '4800'] + $this->form)->assertJsonValidationErrors('payable_quote');
+        $this->postJson(self::COUPON.'/remove')->assertOk();
+        $this->postJson(self::URL, ['payable_quote' => '4320'] + $this->form)->assertJsonValidationErrors('payable_quote');
+        $this->assertSame(0, Payment::count());
+        $this->form['payable_quote'] = '4800';
+        $this->order();
+    }
 }

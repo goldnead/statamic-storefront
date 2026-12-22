@@ -33,4 +33,4 @@ Route::match(['get', 'post'], 'stock-alert/confirm/{token}', [StockAlertControll
     ->name('storefront.stock-alert.confirm');
 
 Route::match(['get', 'post'], 'stock-alert/unsubscribe/{id}/{hash}', [StockAlertController::class, 'unsubscribe'])
-    ->middleware('signed')->name('storefront.stock-alert.unsubscribe');
+    ->middleware('signed:relative')->name('storefront.stock-alert.unsubscribe');

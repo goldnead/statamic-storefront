@@ -20,6 +20,7 @@ return [
         'busy' => 'Your order is already being processed.',
         'check_cart' => 'Please review your cart.',
         'unavailable' => 'The payment could not be started right now. Please try again in a moment.',
+        'payable_changed' => 'The subtotal after discounts is now :amount. Please review your order.',
         'shipping_changed' => 'Shipping to this country costs :amount. Please review your order.',
         'refused' => 'The payment could not be started.',
         'consent' => 'I agree to immediate delivery of the digital content and acknowledge that I will lose my right of withdrawal.',

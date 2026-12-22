@@ -45,9 +45,16 @@ class CheckoutController
             'email' => ['required', 'string', 'email', 'max:255'],
             'different_shipping' => ['sometimes', 'boolean'],
             'shipping_method' => ['required', 'string', 'max:191'],
+            'payable_quote' => ['sometimes', 'required', 'integer', 'min:0'],
             'shipping_quote' => ['required', 'integer', 'min:0'],
             'consent' => $view['requires_consent'] ? ['required', 'boolean', 'accepted'] : ['sometimes', 'boolean'],
         ] + $this->addressRules('billing'));
+
+        if (isset($data['payable_quote']) && (int) $data['payable_quote'] !== $view['payable_cent']) {
+            throw ValidationException::withMessages(['payable_quote' => __('storefront::messages.checkout.payable_changed', [
+                'amount' => $view['payable'],
+            ])]);
+        }
 
         $billing = $data['billing'];
         $billing['country'] = strtoupper($billing['country']);

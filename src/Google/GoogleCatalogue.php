@@ -18,9 +18,9 @@ class GoogleCatalogue
         return config('storefront.catalogue.brand') ?: config('storefront.shop_name') ?: Site::current()->name();
     }
 
-    public function read(?string $handle = null): array
+    public function read(?string $handle = null, bool $checkImages = false): array
     {
-        $pages = $this->pages->resolve($handle);
+        $pages = $this->pages->resolve($handle, $checkImages);
         if ($handle !== null && ! isset($pages[$handle])) {
             return ['groups' => [], 'issues' => []];
         }
@@ -42,6 +42,11 @@ class GoogleCatalogue
             $key = $product->handle;
             if (! isset($pages[$key])) {
                 $issues[$key] = 'page';
+
+                continue;
+            }
+            if ($checkImages && $pages[$key]['missing']) {
+                $issues[$key] = 'file';
 
                 continue;
             }
@@ -71,7 +76,11 @@ class GoogleCatalogue
 
                         continue;
                     }
-                    $items[] = $this->item($entry, $rate, $variants ? $model->options : []);
+                    $item = $this->item($entry, $rate, $variants ? $model->options : []);
+                    if ($variants) {
+                        $item['url'] = ProductPages::variantUrl($pages[$key]['url'], $item['sku']);
+                    }
+                    $items[] = $item;
                 }
             }
             if ($items) {

@@ -31,9 +31,9 @@ class FeedController
         $xml->writeAttribute('xmlns:g', 'http://base.google.com/ns/1.0');
         $xml->startElement('channel');
         $brand = $catalogue->brand();
-        $xml->writeElement('title', $brand);
-        $xml->writeElement('link', $url);
-        $xml->writeElement('description', $brand);
+        $this->element($xml, 'title', $brand);
+        $this->element($xml, 'link', $url);
+        $this->element($xml, 'description', $brand);
         foreach ($catalogue->read()['groups'] as $handle => $group) {
             foreach ($group['items'] as $item) {
                 $this->writeItem($xml, $brand, $handle, $group, $item);
@@ -44,27 +44,33 @@ class FeedController
         return $xml->outputMemory();
     }
 
+    private function element(XMLWriter $xml, string $name, string $value): void
+    {
+        $clean = preg_replace('/[^\x09\x0A\x0D\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', mb_scrub($value, 'UTF-8'));
+        $xml->writeElement($name, $clean);
+    }
+
     private function writeItem(XMLWriter $xml, string $brand, string $handle, array $group, array $item): void
     {
         $xml->startElement('item');
         $fields = [
             'id' => $item['sku'], 'title' => mb_substr($item['name'], 0, 150),
-            'description' => $group['description'], 'link' => $group['url'], 'image_link' => $group['images'][0],
+            'description' => $group['description'], 'link' => $item['url'] ?? $group['url'], 'image_link' => $group['images'][0],
             'availability' => $item['available'] ? 'in_stock' : 'out_of_stock',
             'price' => $item['price'].' '.$item['currency'], 'condition' => 'new',
             'brand' => $brand, 'identifier_exists' => 'no',
             'item_group_id' => $group['variants'] ? $handle : null,
         ] + $item['axes'];
         foreach (array_filter($fields, filled(...)) as $field => $value) {
-            $xml->writeElement('g:'.$field, $value);
+            $this->element($xml, 'g:'.$field, $value);
         }
         foreach (array_slice($group['images'], 1, 10) as $image) {
-            $xml->writeElement('g:additional_image_link', $image);
+            $this->element($xml, 'g:additional_image_link', $image);
         }
         if ($item['shipping'] !== null) {
             $xml->startElement('g:shipping');
-            $xml->writeElement('g:country', 'DE');
-            $xml->writeElement('g:price', $item['shipping'].' '.$item['currency']);
+            $this->element($xml, 'g:country', 'DE');
+            $this->element($xml, 'g:price', $item['shipping'].' '.$item['currency']);
             $xml->endElement();
         }
         $xml->endElement();

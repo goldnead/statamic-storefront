@@ -205,7 +205,9 @@ class Cart
             'price_bound' => $line['price_bound'],
         ], $lines);
 
-        return CartCoupon::quote($code, $items, $lines[0]['currency']);
+        $quote = CartCoupon::quote($code, $items, $lines[0]['currency']);
+
+        return empty($quote['code']) ? null : $quote;
     }
 
     private function contents(int $id): array
