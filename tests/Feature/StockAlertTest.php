@@ -87,6 +87,13 @@ class StockAlertTest extends TestCase
         $this->get($notice->unsubscribeUrl)->assertOk();
     }
 
+    public function test_mail_links_to_the_requested_variant(): void
+    {
+        $this->from('/music?a=1&variant=5-other#shop');
+        $this->subscribe();
+        $this->assertSame(url('/music').'?a=1&variant=cd#shop', StockAlert::sole()->page_url);
+    }
+
     public function test_same_response_and_rotation_only_after_ten_minutes(): void
     {
         $this->stock(0);
