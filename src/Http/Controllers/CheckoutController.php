@@ -98,7 +98,8 @@ class CheckoutController
             : new Discount($view['coupon'], $view['discount_cent'], __('storefront::messages.coupon.discount'));
 
         try {
-            $result = $checkout->start($products, $buyer, discount: $discount, details: $details, shipping: $shipping);
+            // Turning back at the provider leads here again, with the cart as it was.
+            $result = $checkout->start($products, $buyer, discount: $discount, details: $details, shipping: $shipping, cancelUrl: url()->previous());
         } catch (InvalidArgumentException $exception) {
             report($exception);
             $result = null;
