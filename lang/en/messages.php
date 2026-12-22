@@ -7,6 +7,14 @@ return [
     'variant' => 'Variant',
     'quantity' => 'Quantity',
     'prune' => 'Delete expired carts',
+    'coupon' => [
+        'code' => 'Coupon code',
+        'apply' => 'Apply coupon',
+        'remove' => 'Remove coupon',
+        'invalid' => 'This coupon cannot be applied.',
+        'expired' => 'This coupon is no longer valid. Remove it and review the total before ordering.',
+        'discount' => 'Discount',
+    ],
     'checkout' => [
         'submit' => 'Place order and pay',
         'busy' => 'Your order is already being processed.',

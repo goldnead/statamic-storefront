@@ -73,7 +73,7 @@ class ShippingRates
         return mb_substr(trim($fallback), 0, self::MAX_LABEL_LENGTH);
     }
 
-    public function forCart(Cart $cart, string $country, int $discountCent = 0): ?array
+    public function forCart(Cart $cart, string $country, ?int $discountCent = null): ?array
     {
         // Products::find only admits physical merchandise to the live cart.
         $view = $cart->view();
@@ -81,7 +81,7 @@ class ShippingRates
             return null;
         }
 
-        $subtotal = max(0, $view['total_amount_cent'] - max(0, $discountCent));
+        $subtotal = max(0, $view['total_amount_cent'] - max(0, $discountCent ?? $view['discount_cent']));
         $rates = [];
         foreach ($this->methods($country) as $method) {
             if ($method['free_from_cent'] !== null && $subtotal >= $method['free_from_cent']) {
@@ -96,7 +96,7 @@ class ShippingRates
         return $rates;
     }
 
-    public function quote(Cart $cart, string $country, string $method, int $discountCent = 0): ?Shipping
+    public function quote(Cart $cart, string $country, string $method, ?int $discountCent = null): ?Shipping
     {
         $rates = $this->forCart($cart, $country, $discountCent);
         if ($rates === null) {

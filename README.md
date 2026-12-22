@@ -97,6 +97,46 @@ response. The cart includes `lines`, `count` (units), `total_amount_cent`,
 Each line includes `handle`, `name`, `quantity`, `currency`, `unit_amount_cent`,
 `line_amount_cent`, formatted amounts and `available` (null for unlimited stock).
 
+## Coupons
+
+Install and enable `goldnead/statamic-offers` ^1.23 and run `php8.3 artisan migrate`
+for both addons. Create a coupon with cart scope and no offer restrictions.
+Without Offers or the nullable `storefront_carts.coupon_code` column, applying
+a code fails and ordinary checkout remains available.
+
+Place the form outside other forms on an uncached cart or checkout page.
+
+```antlers
+{{ shop:coupon_form }}
+{{ shop:cart }}
+    {{ if discount_cent }}<p>Discount: -{{ discount }}</p>{{ /if }}
+    <p>Merchandise after discount: {{ payable }}</p>
+{{ /shop:cart }}
+```
+
+The form shows a code input or the stored code and a remove button. Use
+`{{ shop:coupon_form }}...{{ /shop:coupon_form }}` to replace the contents.
+The wrapper supplies the action and CSRF token. Render `coupon_error` and
+`coupon` with the `entities` modifier and include an input named `code` only
+when no code is set.
+
+POST `code` to `/!/storefront/cart/coupon` (10 attempts per minute) or POST
+to `/!/storefront/cart/coupon/remove` (30 per minute). Responses follow the
+cart routes above. All rejected codes share the validation key `coupon`
+and message. A rejected replacement leaves the current code in place.
+
+Cart JSON, `shop:cart` and `shop:checkout` expose the stored `coupon` or null,
+`coupon_invalid`, `discount_cent`, `discount`, `payable_cent` and `payable`.
+The original `total_amount_cent` and `total_amount` remain before discount.
+Only the code persists. Each view recalculates the discount, excluding
+`price_bound` lines and shipping. Checkout stops if the code becomes invalid.
+Remove it and review the new total before resubmitting.
+
+Offers claims a use when Payments creates the payment and releases it on
+payment failure. A restored cart retains its code. Successful payment removes
+the applied code from any remaining cart. A fully covered order with free
+shipping completes immediately. Otherwise Payments charges the remaining amount.
+
 ## Shipping methods
 
 Use a two-letter ISO country code to show rates for the current physical cart.
@@ -108,7 +148,7 @@ Use a two-letter ISO country code to show rates for the current physical cart.
 ```
 
 Each row also exposes `free` and `pickup` as booleans. The tag uses the current
-cart total before any external discount. It returns no rows for an empty cart.
+cart total after the coupon discount. It returns no rows for an empty cart.
 
 Configure `shipping.zones` in `config/storefront.php`. Germany (`de`) defaults to
 490 cents for `standard`, free from 5000 cents, plus free `pickup` without a
@@ -128,7 +168,7 @@ Without Brand Context the config file supplies all values.
 Resolve `Goldnead\StatamicStorefront\Support\ShippingRates` from the container.
 Call `$rates->methods($country)` for the zone defaults with a null formatted `amount`.
 Call `$rates->quote($cart, $country, $method, $discountCent)` with a server-side
-discount (default zero) to obtain a Payments `Shipping` value. Shipping is free
+discount (null or omitted uses the cart discount) to obtain a Payments `Shipping` value. Shipping is free
 when the discounted subtotal reaches the threshold. No physical lines means
 `null` before country or method validation. Unsupported countries and unknown
 methods raise a Laravel `ValidationException`.
@@ -188,7 +228,7 @@ queues the confirmation. Run an asynchronous Laravel queue worker for up to
 five attempts. The sync driver runs once without automatic retries.
 A recorded sent confirmation prevents further sends. The payment log kind and optional
 Email Templates slug are `storefront_order_confirmation`. Keep `{{ items }}`
-(including shipping), `{{ address }}` (or pickup) and `{{ total }}` in custom
+(including shipping and any discount line), `{{ address }}` (or pickup) and `{{ total }}` in custom
 templates. The fallback Blade view is `statamic-storefront::mail.order`.
 
 ## Orders in the Control Panel

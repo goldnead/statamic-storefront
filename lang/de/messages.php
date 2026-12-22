@@ -7,6 +7,14 @@ return [
     'variant' => 'Variante',
     'quantity' => 'Menge',
     'prune' => 'Abgelaufene Warenkörbe löschen',
+    'coupon' => [
+        'code' => 'Gutscheincode',
+        'apply' => 'Gutschein einlösen',
+        'remove' => 'Gutschein entfernen',
+        'invalid' => 'Dieser Gutschein kann nicht eingelöst werden.',
+        'expired' => 'Der Gutschein gilt nicht mehr. Bitte entferne ihn und prüfe die Summe vor der Bestellung.',
+        'discount' => 'Rabatt',
+    ],
     'checkout' => [
         'submit' => 'Zahlungspflichtig bestellen',
         'busy' => 'Deine Bestellung wird bereits bearbeitet.',

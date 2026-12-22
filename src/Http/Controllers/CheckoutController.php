@@ -3,6 +3,7 @@
 namespace Goldnead\StatamicStorefront\Http\Controllers;
 
 use Goldnead\StatamicPayments\Support\Checkout;
+use Goldnead\StatamicPayments\Support\Discount;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Support\Products;
 use Goldnead\StatamicStorefront\Support\ShippingRates;
@@ -31,6 +32,9 @@ class CheckoutController
     {
         $id = $cart->currentId();
         $view = $cart->view();
+        if ($view['coupon_invalid']) {
+            throw ValidationException::withMessages(['coupon' => __('storefront::messages.coupon.expired')]);
+        }
         $products = array_column($view['lines'], 'quantity', 'handle');
         // Payments interprets any integer key as a list index, not a handle.
         if (! $id || ! $products || $view['unavailable'] || array_filter(array_keys($products), 'is_int') !== []) {
@@ -57,7 +61,7 @@ class CheckoutController
             $address = $request->validate($this->addressRules('shipping'))['shipping'];
         }
 
-        $shipping = $rates->quote($cart, $address['country'], $method);
+        $shipping = $rates->quote($cart, $address['country'], $method, $view['discount_cent']);
         if (! $shipping || $cart->view() !== $view) {
             throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.check_cart')]);
         }
@@ -83,12 +87,20 @@ class CheckoutController
             $details['consent_text'] = __('storefront::messages.checkout.consent');
         }
 
+        $discount = $view['coupon'] === null ? null
+            : new Discount($view['coupon'], $view['discount_cent'], __('storefront::messages.coupon.discount'));
+
         try {
-            $result = $checkout->start($products, $buyer, details: $details, shipping: $shipping);
+            $result = $checkout->start($products, $buyer, discount: $discount, details: $details, shipping: $shipping);
         } catch (InvalidArgumentException $exception) {
             report($exception);
             $result = null;
         } catch (Throwable $exception) {
+            // Offers can reject the last use in a Payment::created listener.
+            if ($exception instanceof ValidationException) {
+                throw $exception;
+            }
+
             report($exception);
             throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.unavailable')]);
         }

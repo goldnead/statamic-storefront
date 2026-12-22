@@ -20,6 +20,9 @@ class OrderConfirmation extends Mailable
             $amount = Products::format($item->amount_cent * $item->quantity, $payment->currency);
             $items[] = ($item->isShipping() ? '' : $item->quantity.' × ').($item->name ?? $item->product).' '.$amount;
         }
+        if ($payment->discount_cent > 0) {
+            $items[] = __('storefront::messages.coupon.discount').' -'.Products::format($payment->discount_cent, $payment->currency);
+        }
         $data = [
             'items' => implode("\n", $items),
             'address' => PaymentDetails::shippingText($payment) ?? __('storefront::messages.shipping.pickup'),

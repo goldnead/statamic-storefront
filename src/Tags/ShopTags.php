@@ -63,6 +63,23 @@ class ShopTags extends Tags
         return $page ? $this->parse($page) : $this->parseNoResults();
     }
 
+    public function couponForm(): string
+    {
+        $view = app(Cart::class)->view();
+        $remove = $view['coupon'] !== null;
+        $action = route($remove ? 'statamic.storefront.cart.coupon.remove' : 'statamic.storefront.cart.coupon');
+        $error = session('errors')?->first('coupon') ?: ($view['coupon_invalid'] ? __('storefront::messages.coupon.expired') : null);
+        $body = $this->parse($view + ['coupon_error' => $error]);
+        if (trim((string) $body) === '') {
+            $body = $error ? '<p role="alert">'.e($error).'</p>' : '';
+            $body .= $remove ? e($view['coupon'])
+                : '<label>'.e(__('storefront::messages.coupon.code')).' <input name="code" maxlength="191" required></label>';
+            $body .= '<button type="submit">'.e(__('storefront::messages.coupon.'.($remove ? 'remove' : 'apply'))).'</button>';
+        }
+
+        return '<form method="post" action="'.e($action).'">'.csrf_field().$body.'</form>';
+    }
+
     public function addForm(): string
     {
         return $this->form('add');
