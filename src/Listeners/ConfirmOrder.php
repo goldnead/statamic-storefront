@@ -33,7 +33,7 @@ class ConfirmOrder
             }
 
             if (! empty($meta['storefront_cart_lines']) && empty($meta['storefront_cart_applied'])) {
-                app(Cart::class)->subtractPaid($meta['storefront_cart_id'], $meta['storefront_cart_lines']);
+                app(Cart::class)->subtractPaid($meta['storefront_cart_id'], $meta['storefront_cart_lines'], $locked->discount_code);
                 $meta['storefront_cart_applied'] = true;
                 $locked->update(['meta' => $meta]);
             }

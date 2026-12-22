@@ -63,6 +63,84 @@ Add the `product_handle` fieldtype to an entry blueprint to select an active
 physical product. It stores a string. A field named `merch` exposes the same
 data through `{{ merch }}{{ name }} {{ amount }}{{ /merch }}`.
 
+## Google
+
+Set `storefront.catalogue.collection` to the handle of a routed collection.
+Leave it null to disable both outputs. Publish one entry per product and site.
+The default fields are `product` (parent handle), `images` (Statamic assets or
+paths on the public disk) and `description` (plain text or HTML string).
+Override them with `catalogue.product_field`, `catalogue.images_field`,
+`catalogue.images_disk` and `catalogue.description_field` in storefront.php.
+The brand falls back from `catalogue.brand` to `shop_name` to the current site name.
+
+Place `{{ shop:structured_data handle="shirt" }}` once on the product page.
+Use `preorder="true"` for preorders. The tag also supports downloads.
+A single DE shipping method named `standard` supplies the shipping cost for
+one unit, including its free shipping threshold. Pickup is excluded.
+
+Enable `storefront.feed.enabled` to expose `GET /shop-feed.xml`. Run
+`php8.3 artisan storefront:feed-check` in the intended site and brand context
+to list omissions without using the cache. The command also checks image files on
+the configured disk and in asset containers. It skips external URLs. It exits
+with 1 for omissions, missing files or a missing current brand in multi-brand
+mode. Feed requests do not check file existence.
+The feed includes active physical goods with a published page and public
+image URL, including sold-out SKUs. The cache lasts five minutes per site,
+brand mode and reader ID. Products' `forBrand()` uses Payments'
+`Brands::only()` with `Brands::readerId()`. Configure Brand Context to select
+the site's brand. Multi-brand installations without a current brand return
+no products, including in the console. The display brand does not select rows.
+
+Before submission, check the [Merchant Center specification](https://support.google.com/merchants/answer/7052112?hl=en).
+Supply descriptions and verify that `identifier_exists=no` applies to your
+goods. Products with assigned identifiers need their actual identifiers.
+Feed links and JSON-LD offer URLs include `variant=<sku>` for each variant.
+`{{ shop:add_form }}` preselects the requested SKU when it belongs to the
+product and is in stock. Your site must display the selected variant's price
+on arrival and update it when the selection changes. See
+[Google's variant guidelines](https://developers.google.com/search/docs/appearance/structured-data/product-variants).
+
+## Back in stock
+
+Run the migrations and place the tag on a product page outside any other form
+or shared static cache.
+
+```antlers
+{{ shop:stock_alert_form handle="shirt" }}
+```
+
+Use a product handle or an individual SKU. The form only lists sold-out
+variants. It disappears when nothing is sold out or the alerts table is missing.
+The POST action at `/!/storefront/stock-alert` accepts `email`, `handle`, a CSRF
+token, the hidden `site` handle and an empty `website` honeypot. Missing or
+unknown handles for the site fall back to the default site. The site supplies
+the language and absolute base URL for emails. Set `APP_URL` for relative
+site URLs. Only products visible to the current brand can receive signups.
+Confirmation emails run after the response, up to three per hour per address
+across all products. The action allows five requests per minute and
+shows the same inbox message for new and existing requests. Only a same-origin
+previous URL can become the product link in the notification.
+
+One address can subscribe once per handle across the installation. After ten
+minutes a repeat request can replace an unconfirmed link. Confirmation and
+cancellation links open a page where the recipient must press a button.
+The confirmation email also includes the cancellation link for later use.
+
+Run Laravel's scheduler and a queue worker for asynchronous queues. Every ten
+minutes `storefront:send-stock-alerts` checks availability and queues confirmed
+alerts. The worker checks stock again and deletes each subscription after
+delivery. The cancellation link then reports that the subscription has ended.
+Claims older than one hour are retried once the delivery lock is free.
+Temporary catalogue failures and inactive products keep their subscriptions. A crash between delivery and deletion
+can result in a duplicate. Daily `storefront:prune-carts` removes unconfirmed
+requests after seven days and confirmed requests after twelve months.
+
+Publish the form, link pages and email with
+`php8.3 artisan vendor:publish --tag=storefront-stock-alert-views`.
+Edit `form.blade.php`, `page.blade.php` and `mail.blade.php` under
+`resources/views/vendor/statamic-storefront/stock-alert/`. Keep the POST forms,
+CSRF fields and signed query string intact.
+
 ## Cart and forms
 
 Keep personalized cart data and CSRF forms out of shared static caches.
@@ -97,6 +175,46 @@ response. The cart includes `lines`, `count` (units), `total_amount_cent`,
 Each line includes `handle`, `name`, `quantity`, `currency`, `unit_amount_cent`,
 `line_amount_cent`, formatted amounts and `available` (null for unlimited stock).
 
+## Coupons
+
+Install and enable `goldnead/statamic-offers` ^1.23 and run `php8.3 artisan migrate`
+for both addons. Create a coupon with cart scope and no offer restrictions.
+Without Offers or the nullable `storefront_carts.coupon_code` column, applying
+a code fails and ordinary checkout remains available.
+
+Place the form outside other forms on an uncached cart or checkout page.
+
+```antlers
+{{ shop:coupon_form }}
+{{ shop:cart }}
+    {{ if discount_cent }}<p>Discount: -{{ discount }}</p>{{ /if }}
+    <p>Merchandise after discount: {{ payable }}</p>
+{{ /shop:cart }}
+```
+
+The form shows a code input or the stored code and a remove button. Use
+`{{ shop:coupon_form }}...{{ /shop:coupon_form }}` to replace the contents.
+The wrapper supplies the action and CSRF token. Render `coupon_error` and
+`coupon` with the `entities` modifier and include an input named `code` only
+when no code is set.
+
+POST `code` to `/!/storefront/cart/coupon` (10 attempts per minute) or POST
+to `/!/storefront/cart/coupon/remove` (30 per minute). Responses follow the
+cart routes above. Empty codes and `0` are rejected. All rejected codes share the validation key `coupon`
+and message. A rejected replacement leaves the current code in place.
+
+Cart JSON, `shop:cart` and `shop:checkout` expose the stored `coupon` or null,
+`coupon_invalid`, `discount_cent`, `discount`, `payable_cent` and `payable`.
+The original `total_amount_cent` and `total_amount` remain before discount.
+Only the code persists. Each view recalculates the discount, excluding
+`price_bound` lines and shipping. Checkout stops if the code becomes invalid.
+Remove it and review the new total before resubmitting.
+
+Offers claims a use when Payments creates the payment and releases it on
+payment failure. A restored cart retains its code. Successful payment removes
+the applied code from any remaining cart. A fully covered order with free
+shipping completes immediately. Otherwise Payments charges the remaining amount.
+
 ## Shipping methods
 
 Use a two-letter ISO country code to show rates for the current physical cart.
@@ -108,7 +226,7 @@ Use a two-letter ISO country code to show rates for the current physical cart.
 ```
 
 Each row also exposes `free` and `pickup` as booleans. The tag uses the current
-cart total before any external discount. It returns no rows for an empty cart.
+cart total after the coupon discount. It returns no rows for an empty cart.
 
 Configure `shipping.zones` in `config/storefront.php`. Germany (`de`) defaults to
 490 cents for `standard`, free from 5000 cents, plus free `pickup` without a
@@ -128,7 +246,7 @@ Without Brand Context the config file supplies all values.
 Resolve `Goldnead\StatamicStorefront\Support\ShippingRates` from the container.
 Call `$rates->methods($country)` for the zone defaults with a null formatted `amount`.
 Call `$rates->quote($cart, $country, $method, $discountCent)` with a server-side
-discount (default zero) to obtain a Payments `Shipping` value. Shipping is free
+discount (null or omitted uses the cart discount) to obtain a Payments `Shipping` value. Shipping is free
 when the discounted subtotal reaches the threshold. No physical lines means
 `null` before country or method validation. Unsupported countries and unknown
 methods raise a Laravel `ValidationException`.
@@ -151,6 +269,7 @@ This example uses one address for billing and delivery.
         onsubmit="this.elements.shipping_quote.value = this.querySelector('input[name=shipping_method]:checked').dataset.cent">
         {{ csrf_field }}
         <input type="hidden" name="shipping_quote">
+        <input type="hidden" name="payable_quote" value="{{ payable_cent }}">
         <label>Email <input type="email" name="email" value="{{ old:email | entities }}" required></label>
         <label>Name <input name="billing[name]" value="{{ old:billing:name | entities }}" required></label>
         <label>Street <input name="billing[line1]" value="{{ old:billing:line1 | entities }}" required></label>
@@ -177,6 +296,11 @@ selected method in cents as `shipping_quote` (the example uses JavaScript).
 If the server calculates a different price, the form shows the new rates
 for the submitted destination. The customer must submit again before
 `/!/storefront/checkout` redirects to Payments.
+We recommend sending `payable_quote` with the displayed merchandise subtotal
+in cents after discounts and before shipping. If the subtotal has changed,
+for example after removing a coupon in another tab, checkout returns a
+`payable_quote` error. Omitting the field skips this check.
+
 Use nonnumeric product handles and SKUs for the Payments quantity map.
 
 Only physical products can currently enter the cart. The consent fields
@@ -188,7 +312,7 @@ queues the confirmation. Run an asynchronous Laravel queue worker for up to
 five attempts. The sync driver runs once without automatic retries.
 A recorded sent confirmation prevents further sends. The payment log kind and optional
 Email Templates slug are `storefront_order_confirmation`. Keep `{{ items }}`
-(including shipping), `{{ address }}` (or pickup) and `{{ total }}` in custom
+(including shipping and any discount line), `{{ address }}` (or pickup) and `{{ total }}` in custom
 templates. The fallback Blade view is `statamic-storefront::mail.order`.
 
 ## Orders in the Control Panel
@@ -298,3 +422,11 @@ Run `php8.3 -d memory_limit=-1 vendor/bin/phpunit` with SQLite enabled.
 The suite uses an in-memory database and requires no payment credentials.
 
 After Composer installation, run `npm ci && npm run build` with Node 22 to rebuild the Control Panel bundle in `dist/build`.
+
+## Known limitations
+
+- The feed uses the root route `/shop-feed.xml`. Path-based multisite URLs
+  such as `/de/shop-feed.xml` are unsupported.
+- If an administrator deletes a coupon or changes its scope in the same
+  second that Payments creates the payment, the applied discount and the
+  recorded coupon use may disagree.

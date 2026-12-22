@@ -2,6 +2,8 @@
 
 namespace Goldnead\StatamicStorefront\Support;
 
+use Goldnead\StatamicOffers\ServiceProvider as OffersProvider;
+use Goldnead\StatamicOffers\Support\CartCoupon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
@@ -40,11 +42,11 @@ class Cart
         });
     }
 
-    public function subtractPaid(int $id, array $quantities): void
+    public function subtractPaid(int $id, array $quantities, ?string $coupon = null): void
     {
-        DB::transaction(function () use ($id, $quantities) {
+        DB::transaction(function () use ($id, $quantities, $coupon) {
             $cart = DB::table('storefront_carts')->where('id', $id);
-            if (! $cart->lockForUpdate()->first()) {
+            if (! ($row = $cart->lockForUpdate()->first())) {
                 return;
             }
 
@@ -61,6 +63,8 @@ class Cart
 
             if (! $lines->exists()) {
                 $cart->delete();
+            } elseif ($coupon !== null && ($row->coupon_code ?? null) === $coupon) {
+                $cart->update(['coupon_code' => null]);
             }
         });
     }
@@ -162,10 +166,54 @@ class Cart
         }
     }
 
-    public function view(): array
+    public function applyCoupon(string $code): void
+    {
+        DB::transaction(function () use ($code) {
+            $cart = $this->current()->lockForUpdate()->first();
+            if ($cart && property_exists($cart, 'coupon_code') && trim($code) !== '' && mb_strlen($code) <= 191) {
+                [$lines] = $this->contents($cart->id);
+                $quote = $this->quoteCoupon($code, $lines);
+                if ($quote !== null) {
+                    DB::table('storefront_carts')->where('id', $cart->id)
+                        ->update(['coupon_code' => $quote['code'], 'updated_at' => now()]);
+
+                    return;
+                }
+            }
+
+            throw ValidationException::withMessages(['coupon' => __('storefront::messages.coupon.invalid')]);
+        });
+    }
+
+    public function removeCoupon(): void
+    {
+        if (isset($this->current()->first()->coupon_code)) {
+            $this->current()->update(['coupon_code' => null, 'updated_at' => now()]);
+        }
+    }
+
+    private function quoteCoupon(?string $code, array $lines): ?array
+    {
+        if ($code === null || ! $lines || ! class_exists(CartCoupon::class) || ! app()->providerIsLoaded(OffersProvider::class)) {
+            return null;
+        }
+
+        $items = array_map(fn ($line) => [
+            'handle' => $line['handle'],
+            'quantity' => (int) $line['quantity'],
+            'amount_cent' => $line['unit_amount_cent'],
+            'price_bound' => $line['price_bound'],
+        ], $lines);
+
+        $quote = CartCoupon::quote($code, $items, $lines[0]['currency']);
+
+        return empty($quote['code']) ? null : $quote;
+    }
+
+    private function contents(int $id): array
     {
         $lines = $unavailable = [];
-        $rows = DB::table('storefront_cart_lines')->where('cart_id', $this->current()->select('id'))->orderBy('id')->get();
+        $rows = DB::table('storefront_cart_lines')->where('cart_id', $id)->orderBy('id')->get();
         foreach ($rows as $row) {
             $item = $this->products->find($row->handle);
             if (! $item || $item['sold_out'] || ($lines && $item['currency'] !== $lines[0]['currency'])) {
@@ -177,10 +225,22 @@ class Cart
             $amount = $row->quantity * $item['amount_cent'];
             $lines[] = [
                 'handle' => $row->handle, 'name' => $item['name'], 'quantity' => $row->quantity, 'available' => $item['available'],
-                'currency' => $item['currency'], 'digital' => $item['digital'], 'unit_amount_cent' => $item['amount_cent'], 'unit_amount' => $item['amount'],
+                'currency' => $item['currency'], 'digital' => $item['digital'], 'price_bound' => $item['price_bound'], 'unit_amount_cent' => $item['amount_cent'], 'unit_amount' => $item['amount'],
                 'line_amount_cent' => $amount, 'line_amount' => Products::format($amount, $item['currency']),
             ];
         }
+
+        return [$lines, $unavailable];
+    }
+
+    public function view(): array
+    {
+        $cart = $this->current()->first();
+        [$lines, $unavailable] = $cart ? $this->contents($cart->id) : [[], []];
+        $code = $cart->coupon_code ?? null;
+        $quote = $this->quoteCoupon($code, $lines);
+        $discount = $quote['discount_cent'] ?? 0;
+        $currency = $lines[0]['currency'] ?? config('statamic-payments.currency', 'EUR');
         $total = array_sum(array_column($lines, 'line_amount_cent'));
 
         return [
@@ -188,7 +248,13 @@ class Cart
             'requires_consent' => in_array(true, array_column($lines, 'digital'), true),
             'unavailable' => $unavailable,
             'total_amount_cent' => $total,
-            'total_amount' => Products::format($total, $lines[0]['currency'] ?? config('statamic-payments.currency', 'EUR')),
+            'total_amount' => Products::format($total, $currency),
+            'coupon' => $code,
+            'coupon_invalid' => $code !== null && $quote === null,
+            'discount_cent' => $discount,
+            'discount' => Products::format($discount, $currency),
+            'payable_cent' => $total - $discount,
+            'payable' => Products::format($total - $discount, $currency),
             'count' => array_sum(array_column($lines, 'quantity')),
         ];
     }

@@ -62,6 +62,9 @@ class ServiceProvider extends AddonServiceProvider
 
     public function bootAddon()
     {
+        $this->publishes([
+            __DIR__.'/../resources/views/stock-alert' => resource_path('views/vendor/statamic-storefront/stock-alert'),
+        ], 'storefront-stock-alert-views');
         $this->registerInsightsMetrics();
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->app->booted(function () {
@@ -139,6 +142,7 @@ class ServiceProvider extends AddonServiceProvider
 
     protected function schedule(Schedule $schedule): void
     {
+        $schedule->command('storefront:send-stock-alerts')->everyTenMinutes()->withoutOverlapping();
         $schedule->command('storefront:prune-carts')->daily();
     }
 }

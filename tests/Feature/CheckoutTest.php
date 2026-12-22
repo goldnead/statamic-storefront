@@ -324,4 +324,12 @@ class CheckoutTest extends TestCase
         $this->withSession(['_token' => $token = csrf_token()]);
         $this->post(self::URL, ['_token' => $token] + $this->form)->assertRedirect('https://example.org/pay');
     }
+
+    public function test_without_offers_coupon_is_rejected_and_checkout_ignores_request_discount(): void
+    {
+        $this->postJson('/!/storefront/cart/coupon', ['code' => 'SAVE'])->assertUnprocessable()
+            ->assertJsonPath('errors.coupon', [__('storefront::messages.coupon.invalid')]);
+        $this->form += ['discount_cent' => 4800, 'coupon' => 'SAVE'];
+        $this->assertSame(5790, $this->order()->amount_cent);
+    }
 }

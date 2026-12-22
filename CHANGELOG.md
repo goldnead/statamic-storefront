@@ -2,7 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add Google product and variant JSON-LD, an optional Merchant Center feed at `/shop-feed.xml` and the `storefront:feed-check` command.
+
 ### Fixed
+
+- Reject coupon code `0` and check the discounted subtotal when checkout receives `payable_quote`.
+- Clean invalid feed characters, link directly to variants and preselect available SKUs. Report missing image files and missing brand context in `feed-check`.
+- Limit stock confirmations per address, send them after the response and use the form site's language and trusted URLs. Restrict signups to the current brand.
+- Keep stock alerts during temporary catalogue failures and inactivity. Isolate recipient failures and coordinate cancellation and claim recovery with delivery.
 
 - Reuse return receipts on repeated form submissions and limit restocks to recorded sales per payment and SKU.
 - Prepare refunds after commit and allow only one confirmation per received return for the matching order and payment.
@@ -31,6 +40,9 @@
 - Reject additions in a different currency and exclude incompatible lines from totals.
 
 ### Added
+
+- Apply and remove optional Offers cart coupons with `shop:coupon_form`. Show discounts in cart and checkout data and order confirmations. Calculate free shipping after discounts and exclude price-bound items from the coupon base.
+- Add double opt-in back-in-stock alerts for sold-out products and variants with a publishable form, queued notifications and automatic deletion.
 
 - Record partial and full returns on shipped orders, including withdrawal announcements, resellable stock, receipt emails and an optional two-step item refund through Payments.
 - Publish the return receipt event to Webhook Manager and report the brand-scoped return rate in Insights.
