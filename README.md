@@ -95,6 +95,41 @@ Variants share the entry URL. [Google's variant guidelines](https://developers.g
 require distinct URLs that preselect each variant. Sites need to implement
 that selection and adapt the exported links before relying on variant indexing.
 
+## Back in stock
+
+Run the migrations and place the tag on a product page outside any other form
+or shared static cache.
+
+```antlers
+{{ shop:stock_alert_form handle="shirt" }}
+```
+
+Use a product handle or an individual SKU. The form only lists sold-out
+variants. It disappears when nothing is sold out or the alerts table is missing.
+The POST action at `/!/storefront/stock-alert` accepts `email`, `handle`, a CSRF
+token and an empty `website` honeypot. It allows five requests per minute and
+shows the same inbox message for new and existing requests. Only a same-host
+previous URL can become the product link in the notification.
+
+One address can subscribe once per handle across the installation. After ten
+minutes a repeat request can replace an unconfirmed link. Confirmation and
+cancellation links open a page where the recipient must press a button.
+The confirmation email also includes the cancellation link for later use.
+
+Run Laravel's scheduler and a queue worker for asynchronous queues. Every ten
+minutes `storefront:send-stock-alerts` checks availability and queues confirmed
+alerts. The worker checks stock again and deletes each subscription after
+delivery. The cancellation link then reports that the subscription has ended.
+Claims older than one hour are retried. A crash between delivery and deletion
+can result in a duplicate. Daily `storefront:prune-carts` removes unconfirmed
+requests after seven days and confirmed requests after twelve months.
+
+Publish the form, link pages and email with
+`php8.3 artisan vendor:publish --tag=storefront-stock-alert-views`.
+Edit `form.blade.php`, `page.blade.php` and `mail.blade.php` under
+`resources/views/vendor/statamic-storefront/stock-alert/`. Keep the POST forms,
+CSRF fields and signed query string intact.
+
 ## Cart and forms
 
 Keep personalized cart data and CSRF forms out of shared static caches.

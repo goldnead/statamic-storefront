@@ -3,6 +3,7 @@
 namespace Goldnead\StatamicStorefront\Tags;
 
 use Goldnead\StatamicStorefront\Google\StructuredData;
+use Goldnead\StatamicStorefront\Models\StockAlert;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Support\Products;
 use Goldnead\StatamicStorefront\Support\ShippingRates;
@@ -84,6 +85,22 @@ class ShopTags extends Tags
         }
 
         return '<form method="post" action="'.e($action).'">'.csrf_field().$body.'</form>';
+    }
+
+    public function stockAlertForm(): string
+    {
+        if (! StockAlert::installed()) {
+            return '';
+        }
+
+        $handle = (string) $this->params->get('handle', '');
+        $page = app(Products::class)->page($handle);
+        $variants = array_filter($page['variants'] ?? [], fn ($variant) => $variant['sold_out']);
+        if (! $variants && ! ($page['sold_out'] ?? false)) {
+            return '';
+        }
+
+        return view('statamic-storefront::stock-alert.form', compact('variants', 'handle'))->render();
     }
 
     public function addForm(): string

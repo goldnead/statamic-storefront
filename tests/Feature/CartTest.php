@@ -305,12 +305,13 @@ class CartTest extends TestCase
         Product::create(['handle' => 'shirt', 'type' => 'physical', 'amount_cent' => 2200, 'name' => 'Tee']);
         $readme = file_get_contents(__DIR__.'/../../README.md');
         preg_match_all('/```antlers\n(.*?)```/s', $readme, $templates);
+        $cartTemplate = collect($templates[1])->first(fn ($template) => str_contains($template, '{{ shop:cart }}'));
         $page = (string) Antlers::parse($templates[1][0], trusted: true);
         $this->assertStringContainsString('name="handle" value="shirt"', $page);
-        $cart = (string) Antlers::parse($templates[1][1], trusted: true);
+        $cart = (string) Antlers::parse($cartTemplate, trusted: true);
         $this->assertSame(3, substr_count($cart, 'name="handle" value="cd"'));
         $this->assertStringContainsString('value="2"', $cart);
         $this->product->update(['active' => false]);
-        $this->assertStringContainsString('Unavailable: cd', (string) Antlers::parse($templates[1][1], trusted: true));
+        $this->assertStringContainsString('Unavailable: cd', (string) Antlers::parse($cartTemplate, trusted: true));
     }
 }
