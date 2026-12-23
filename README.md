@@ -313,7 +313,8 @@ ordered again, Payments closes the earlier checkout first. If it was paid
 meanwhile, no second payment starts. Stripe closes any open checkout. Mollie
 only cancels some payment methods. If a checkout stays open, the same order
 leads back to it. A changed order gets a new payment if there is enough stock,
-otherwise the form shows an error.
+otherwise the form shows an error. While a direct debit is still settling at
+Stripe, the same goods cannot be ordered again.
 
 On `PaymentPaid`, Storefront subtracts the ordered quantities once and
 queues the confirmation. Run an asynchronous Laravel queue worker for up to
