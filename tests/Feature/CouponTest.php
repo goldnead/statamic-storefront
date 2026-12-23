@@ -4,9 +4,13 @@ namespace Goldnead\StatamicStorefront\Tests\Feature;
 
 use Goldnead\StatamicOffers\Models\Coupon;
 use Goldnead\StatamicOffers\ServiceProvider as OffersProvider;
+use Goldnead\StatamicPayments\Contracts\ClosesCheckout;
+use Goldnead\StatamicPayments\Contracts\PaymentGateway;
 use Goldnead\StatamicPayments\Events\PaymentFailed;
 use Goldnead\StatamicPayments\Events\PaymentPaid;
 use Goldnead\StatamicPayments\Models\Payment;
+use Goldnead\StatamicPayments\Support\CheckoutSession;
+use Goldnead\StatamicPayments\Support\RemotePayment;
 use Goldnead\StatamicProducts\Models\Product;
 use Goldnead\StatamicStorefront\Mail\OrderConfirmation;
 use Goldnead\StatamicStorefront\Support\Cart;
@@ -93,6 +97,36 @@ class CouponTest extends TestCase
         $this->assertSame(5390, Payment::sole()->amount_cent);
     }
 
+    /** The open checkout holds the only use. It is this buyer's, so they can order again. */
+    public function test_a_single_use_coupon_survives_turning_back_at_the_provider(): void
+    {
+        $gateway = $this->createStubForIntersectionOfInterfaces([PaymentGateway::class, ClosesCheckout::class]);
+        $gateway->method('provider')->willReturn('fake');
+        $gateway->method('createPayment')->willReturn(new CheckoutSession('fake-1', 'https://example.org/1'), new CheckoutSession('fake-2', 'https://example.org/2'));
+        $gateway->method('fetch')->willReturn(new RemotePayment('fake-1', Payment::STATUS_EXPIRED));
+        $this->app->instance(PaymentGateway::class, $gateway);
+
+        $coupon = $this->coupon(['max_uses' => 1]);
+        $this->postJson(self::COUPON, ['code' => 'SAVE'])->assertOk();
+        $this->post(self::URL, $this->form)->assertRedirect('https://example.org/1');
+        $this->assertSame(1, $coupon->refresh()->used_count);
+
+        $this->assertSame(480, app(Cart::class)->view()['discount_cent']);
+        $this->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/1');
+
+        // The old checkout ends, gives the use back, and the new one takes it.
+        $this->form['shipping']['line1'] = 'Gasse 3';
+        $this->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/2');
+        $this->assertSame('SAVE', Payment::latest('id')->first()->discount_code);
+        $this->assertSame(1, $coupon->refresh()->used_count);
+
+        // Nobody else gets it.
+        $this->withCookie('storefront_cart', 'someone-else');
+        $token = $this->postJson('/!/storefront/cart/add', ['handle' => 'cd'])->assertOk()->getCookie('storefront_cart')->getValue();
+        $this->withCookie('storefront_cart', $token);
+        $this->postJson(self::COUPON, ['code' => 'SAVE'])->assertUnprocessable();
+    }
+
     public function test_rejections_are_indistinguishable_and_keep_valid_code(): void
     {
         $coupon = $this->coupon();
@@ -137,7 +171,8 @@ class CouponTest extends TestCase
         $this->postJson(self::COUPON, ['code' => 'SAVE'])->assertOk();
         $payment = $this->order();
         $cart = app(Cart::class);
-        $this->assertTrue($cart->view()['coupon_invalid']);
+        $this->assertSame(1, $coupon->refresh()->used_count);
+        $this->assertFalse($cart->view()['coupon_invalid']);
         PaymentFailed::dispatch($payment);
         $this->assertSame(0, $coupon->refresh()->used_count);
         $cart->login('buyer');

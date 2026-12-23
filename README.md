@@ -307,6 +307,15 @@ Only physical products can currently enter the cart. The consent fields
 remain empty for those orders. The checkout uses a cache lock per cart.
 Use a shared lock-capable cache across application servers.
 
+Starting the checkout reserves the goods. A buyer who turns back without paying
+still sees them as available, other buyers do not. When the same cart is
+ordered again, Payments closes the earlier checkout first. If it was paid
+meanwhile, no second payment starts. Stripe closes any open checkout. Mollie
+only cancels some payment methods. If a checkout stays open, the same order
+leads back to it. A changed order gets a new payment if there is enough stock,
+otherwise the form shows an error. While a direct debit is still settling at
+Stripe, the same goods cannot be ordered again.
+
 On `PaymentPaid`, Storefront subtracts the ordered quantities once and
 queues the confirmation. Run an asynchronous Laravel queue worker for up to
 five attempts. The sync driver runs once without automatic retries.

@@ -11,7 +11,8 @@ class Products
 {
     public function __construct(private Catalogue $catalogue) {}
 
-    public function find(string $handle, Product|ProductVariant|null $model = null): ?array
+    /** @param int $own Units the asking cart reserves itself. */
+    public function find(string $handle, Product|ProductVariant|null $model = null, int $own = 0): ?array
     {
         $entry = $this->catalogue->find($handle);
         if (($entry['type'] ?? null) !== Product::TYPE_PHYSICAL || $entry['handle'] !== $handle || array_key_exists('setup_fee', $entry)) {
@@ -40,10 +41,8 @@ class Products
         $available = $entry['available'] ?? null;
         if (is_bool($available)) {
             $available = $available ? null : 0;
-            if ($available === null && config('statamic-products.manage_stock', true)) {
-                if ($model->stock !== null) {
-                    $available = max(0, $model->stock - $model->stock_held);
-                }
+            if ($model->stock !== null && config('statamic-products.manage_stock', true)) {
+                $available = max(0, $model->stock - $model->stock_held + $own);
             }
         }
 
