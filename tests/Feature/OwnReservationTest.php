@@ -213,7 +213,8 @@ class OwnReservationTest extends TestCase
         $this->later();
 
         $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-2');
-        $this->assertSame(2, Payment::count());
+        // The unanswered one ended, only the new one can be paid.
+        $this->assertSame([Payment::STATUS_EXPIRED, Payment::STATUS_EXPIRED, Payment::STATUS_OPEN], Payment::orderBy('id')->pluck('status')->all());
         $this->assertSame([1, 1], $this->stock());
     }
 
