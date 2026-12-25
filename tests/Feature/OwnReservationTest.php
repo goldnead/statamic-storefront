@@ -218,6 +218,23 @@ class OwnReservationTest extends TestCase
         $this->assertDatabaseCount('storefront_cart_lines', 0);
     }
 
+    /** The provider confirmed the money before. A different answer now must not reopen the checkout. */
+    public function test_an_unclear_answer_does_not_turn_a_paid_order_into_an_unpaid_one(): void
+    {
+        $first = $this->paidButNotDelivered();
+        $this->deliveryFails = false;
+        $this->provider->status['fake-1'] = Payment::STATUS_EXPIRED;
+
+        $this->orderAgain('unavailable');
+        $this->assertTrue($first->fresh()->isPaid());
+        $this->assertSame(1, Payment::count());
+
+        $this->provider->status['fake-1'] = Payment::STATUS_PAID;
+        $this->orderAgain('already_paid');
+        $this->assertNotNull($first->fresh()->fulfilled_at);
+        $this->assertSame(1, Payment::count());
+    }
+
     /** The money went back, so the same goods can be bought again. */
     #[TestWith([true])]
     #[TestWith([false])]

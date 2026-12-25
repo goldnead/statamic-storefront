@@ -132,14 +132,16 @@ class CheckoutController
         foreach ($cart->undelivered($id) as $payment) {
             try {
                 app()->makeWith(Fulfilment::class, ['gateway' => app(Gateways::class)->for($payment)])
-                    ->handle((string) $payment->provider_id);
+                    ->onlyFulfil()->handle((string) $payment->provider_id);
             } catch (Throwable $exception) {
                 report($exception);
                 throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.unavailable')]);
             }
 
             if ($payment->refresh()->isPaid()) {
-                throw ValidationException::withMessages(['checkout' => CheckoutGuard::message('already_paid')]);
+                throw ValidationException::withMessages(['checkout' => $payment->fulfilled_at
+                    ? CheckoutGuard::message('already_paid')
+                    : __('storefront::messages.checkout.unavailable')]);
             }
         }
     }
