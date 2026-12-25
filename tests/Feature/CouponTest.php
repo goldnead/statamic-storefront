@@ -112,6 +112,8 @@ class CouponTest extends TestCase
         $this->assertSame(1, $coupon->refresh()->used_count);
 
         $this->assertSame(480, app(Cart::class)->view()['discount_cent']);
+        // The same browser. Payments 1.37.1 no longer shares a checkout between two of them.
+        $this->withCookie(config('session.cookie'), session()->getId());
         $this->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/1');
 
         // The old checkout ends, gives the use back, and the new one takes it.

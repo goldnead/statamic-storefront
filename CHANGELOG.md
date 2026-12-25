@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A paid order whose delivery failed (a listener of `PaymentPaid` threw) could be ordered and paid a second time from the same cart. Ordering again now delivers the paid order, and no second payment starts. If delivery keeps failing, the checkout refuses. A payment that was refunded in full or charged back does not block the cart.
+
 ## [0.4.3] - 2026-12-23
 
 ### Fixed

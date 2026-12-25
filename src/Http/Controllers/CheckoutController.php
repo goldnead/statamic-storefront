@@ -3,7 +3,10 @@
 namespace Goldnead\StatamicStorefront\Http\Controllers;
 
 use Goldnead\StatamicPayments\Support\Checkout;
+use Goldnead\StatamicPayments\Support\CheckoutGuard;
 use Goldnead\StatamicPayments\Support\Discount;
+use Goldnead\StatamicPayments\Support\Fulfilment;
+use Goldnead\StatamicPayments\Support\Gateways;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Support\Products;
 use Goldnead\StatamicStorefront\Support\ShippingRates;
@@ -31,6 +34,10 @@ class CheckoutController
     private function start(Request $request, Cart $cart, ShippingRates $rates, Checkout $checkout): RedirectResponse
     {
         $id = $cart->currentId();
+        if ($id) {
+            // Before the cart is checked: the paid goods may have been the last ones.
+            $this->deliverPaid($cart, $id);
+        }
         $view = $cart->view();
         if ($view['coupon_invalid']) {
             throw ValidationException::withMessages(['coupon' => __('storefront::messages.coupon.expired')]);
@@ -117,6 +124,24 @@ class CheckoutController
         }
 
         return redirect()->away($result->checkoutUrl);
+    }
+
+    /** An order that was paid but not delivered is delivered now. Nobody pays for it twice. */
+    private function deliverPaid(Cart $cart, int $id): void
+    {
+        foreach ($cart->undelivered($id) as $payment) {
+            try {
+                app()->makeWith(Fulfilment::class, ['gateway' => app(Gateways::class)->for($payment)])
+                    ->handle((string) $payment->provider_id);
+            } catch (Throwable $exception) {
+                report($exception);
+                throw ValidationException::withMessages(['checkout' => __('storefront::messages.checkout.unavailable')]);
+            }
+
+            if ($payment->refresh()->isPaid()) {
+                throw ValidationException::withMessages(['checkout' => CheckoutGuard::message('already_paid')]);
+            }
+        }
     }
 
     private function addressRules(string $key): array

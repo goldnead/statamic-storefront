@@ -11,12 +11,16 @@ use Goldnead\StatamicPayments\Support\CheckoutSession;
 use Goldnead\StatamicPayments\Support\Fulfilment;
 use Goldnead\StatamicPayments\Support\ProviderUnavailable;
 use Goldnead\StatamicPayments\Support\RemotePayment;
+use Goldnead\StatamicProducts\Models\Product;
 use Goldnead\StatamicProducts\Models\ProductVariant;
+use Goldnead\StatamicStorefront\Models\Order;
 use Goldnead\StatamicStorefront\Support\Cart;
 use Goldnead\StatamicStorefront\Tests\TestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
+use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 use Statamic\Facades\Antlers;
 
 /** The buyer turned back at the provider, and their own open checkout holds the last unit. */
@@ -26,6 +30,8 @@ class OwnReservationTest extends TestCase
 
     /** @var PaymentGateway&ClosesCheckout&object{status: array<string, string>, closable: bool, down: bool, silent: bool} */
     private object $provider;
+
+    private bool $deliveryFails = false;
 
     private function lastUnit(int $stock = 1): Payment
     {
@@ -114,6 +120,8 @@ class OwnReservationTest extends TestCase
     public function test_the_same_order_at_once_leads_back_to_the_open_checkout(): void
     {
         $this->lastUnit();
+        // The same browser. Payments 1.37.1 no longer shares a checkout between two of them.
+        $this->withCookie(config('session.cookie'), session()->getId());
         $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-1');
         $this->assertSame(1, Payment::count());
     }
@@ -165,6 +173,84 @@ class OwnReservationTest extends TestCase
         $this->assertTrue($first->fresh()->isPaid());
         $this->assertSame([0, 0], $this->stock());
         $this->assertDatabaseCount('storefront_cart_lines', 0);
+    }
+
+    /** Paid, but a listener failed: the payment is `paid` without `fulfilled_at`, and the cart still holds the goods. */
+    private function paidButNotDelivered(int $stock = 5): Payment
+    {
+        $first = $this->lastUnit($stock);
+        $this->later();
+        $this->provider->status['fake-1'] = Payment::STATUS_PAID;
+        $this->deliveryFails = true;
+        Order::creating(fn () => $this->deliveryFails ? throw new RuntimeException('listener broke') : null);
+
+        $this->orderAgain('unavailable');
+        $this->assertTrue($first->fresh()->isPaid());
+        $this->assertNull($first->fresh()->fulfilled_at);
+        $this->assertDatabaseCount('storefront_cart_lines', 2);
+
+        return $first;
+    }
+
+    private function orderAgain(string $refusal): void
+    {
+        $message = $refusal === 'unavailable' ? __('storefront::messages.checkout.unavailable') : CheckoutGuard::message($refusal);
+        $this->from('/kasse')->post(self::URL, $this->form)->assertRedirect('/kasse')->assertSessionHasErrors(['checkout' => $message]);
+    }
+
+    /** With the last unit, the cart no longer shows what was paid. */
+    #[TestWith([5])]
+    #[TestWith([1])]
+    public function test_a_paid_order_that_was_not_delivered_is_delivered_instead_of_paid_twice(int $stock): void
+    {
+        $first = $this->paidButNotDelivered($stock);
+
+        // Still broken: no second payment either.
+        $this->orderAgain('unavailable');
+        $this->assertSame(1, Payment::count());
+
+        $this->deliveryFails = false;
+        $this->orderAgain('already_paid');
+        $this->assertSame(1, Payment::count());
+        $this->assertNotNull($first->fresh()->fulfilled_at);
+        $this->assertSame(1, Order::count());
+        $this->assertSame([$stock - 1, 0], $this->stock());
+        $this->assertDatabaseCount('storefront_cart_lines', 0);
+    }
+
+    /** The money went back, so the same goods can be bought again. */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_an_undelivered_order_whose_money_went_back_does_not_block_the_cart(bool $refunded): void
+    {
+        $first = $this->paidButNotDelivered();
+        $this->deliveryFails = false;
+        $first->fresh()->forceFill($refunded ? ['refunded_cent' => $first->amount_cent] : ['charged_back_at' => now()])->save();
+
+        $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-2');
+        $this->assertNull($first->fresh()->fulfilled_at);
+    }
+
+    /** Delivery keeps failing, and the buyer took the paid goods out to order something else. */
+    public function test_an_undelivered_order_does_not_block_other_goods(): void
+    {
+        $first = $this->paidButNotDelivered();
+        $this->postJson('/!/storefront/cart/update', ['handle' => 'shirt-m', 'quantity' => 0])->assertOk();
+        $this->postJson('/!/storefront/cart/update', ['handle' => 'cd', 'quantity' => 0])->assertOk();
+        Product::create(['handle' => 'poster', 'type' => 'physical', 'amount_cent' => 900, 'name' => 'Poster']);
+        $this->postJson('/!/storefront/cart/add', ['handle' => 'poster'])->assertOk();
+
+        $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-2');
+        $this->assertNull($first->fresh()->fulfilled_at);
+    }
+
+    /** Another listener failed after the cart was cleared: what is in it now was never paid. */
+    public function test_new_goods_can_be_bought_after_the_paid_ones_left_the_cart(): void
+    {
+        $first = $this->paidButNotDelivered()->fresh();
+        $first->forceFill(['meta' => ['storefront_cart_applied' => true] + $first->meta])->save();
+
+        $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-2');
     }
 
     public function test_nobody_pays_twice_while_there_is_more_in_stock(): void

@@ -154,6 +154,28 @@ class Cart
             ->where('meta->storefront_cart_id', $id)->get();
     }
 
+    /**
+     * Paid, but a listener failed, so nothing was delivered and the goods are still in this cart.
+     *
+     * Not when the money went back, and not once the paid goods left the cart,
+     * whoever took them out: what is in it then is another order.
+     *
+     * @return Collection<int, Payment>
+     */
+    public function undelivered(int $id): Collection
+    {
+        $payments = Payment::query()->whereNull('fulfilled_at')
+            ->where('status', Payment::STATUS_PAID)
+            ->whereNull('charged_back_at')->whereColumn('refunded_cent', '<', 'amount_cent')
+            ->where('meta->storefront_cart_id', $id)->whereNull('meta->storefront_cart_applied')->get();
+        if ($payments->isEmpty()) {
+            return $payments;
+        }
+        $inCart = DB::table('storefront_cart_lines')->where('cart_id', $id)->pluck('handle', 'handle')->all();
+
+        return $payments->filter(fn (Payment $payment) => array_intersect_key($payment->meta['storefront_cart_lines'] ?? [], $inCart) !== []);
+    }
+
     /** What a buyer reserved before turning back at the provider is still available to them. */
     private function find(string $handle, int $quantity, ?int $cartId): ?array
     {
