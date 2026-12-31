@@ -270,6 +270,25 @@ class OwnReservationTest extends TestCase
         $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-2');
     }
 
+    /** payments sets `fulfilled_at` before its listeners run: in that moment the cart is still full. */
+    public function test_no_second_payment_while_the_first_is_being_delivered(): void
+    {
+        $first = $this->paidButNotDelivered()->fresh();
+        $first->forceFill(['fulfilled_at' => now()])->save();
+
+        $this->orderAgain('already_paid');
+        $this->assertSame(1, Payment::count());
+    }
+
+    /** A delivery that died half way must not lock the cart for good. */
+    public function test_an_old_fulfilment_without_the_cart_mark_does_not_block_a_new_order(): void
+    {
+        $first = $this->paidButNotDelivered()->fresh();
+        $first->forceFill(['fulfilled_at' => now()->subHour()])->save();
+
+        $this->from('/kasse')->post(self::URL, $this->form)->assertSessionHasNoErrors()->assertRedirect('https://example.org/fake-2');
+    }
+
     public function test_nobody_pays_twice_while_there_is_more_in_stock(): void
     {
         $first = $this->lastUnit(5);
