@@ -160,11 +160,16 @@ class Cart
      * Not when the money went back, and not once the paid goods left the cart,
      * whoever took them out: what is in it then is another order.
      *
+     * `fulfilled_at` is set before the listeners run, so a payment fulfilled a
+     * moment ago that has not cleared the cart is still on its way. Only for a
+     * while: a delivery that died half way must not lock the cart for good.
+     *
      * @return Collection<int, Payment>
      */
     public function undelivered(int $id): Collection
     {
-        $payments = Payment::query()->whereNull('fulfilled_at')
+        $payments = Payment::query()
+            ->where(fn ($query) => $query->whereNull('fulfilled_at')->orWhere('fulfilled_at', '>=', now()->subMinutes(15)))
             ->where('status', Payment::STATUS_PAID)
             ->whereNull('charged_back_at')->whereColumn('refunded_cent', '<', 'amount_cent')
             ->where('meta->storefront_cart_id', $id)->whereNull('meta->storefront_cart_applied')->get();

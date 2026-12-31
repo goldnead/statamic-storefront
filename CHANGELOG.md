@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Ordering again while the first payment was still being delivered could start a second checkout. A payment fulfilled within the last 15 minutes whose goods are still in the cart now counts as in delivery.
+- `composer.json` refuses statamic-payments 1.37.0 and 1.37.1, which break the shipping revenue metric in Insights.
+
 ## [0.4.4] - 2026-12-25
 
 ### Fixed

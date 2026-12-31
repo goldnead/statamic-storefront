@@ -34,6 +34,9 @@
       "Goldnead\\StatamicStorefront\\": "src"
     }
   },
+  "conflict": {
+    "goldnead/statamic-payments": "1.37.0 || 1.37.1"
+  },
   "autoload-dev": {
     "psr-4": {
       "Goldnead\\StatamicStorefront\\Tests\\": "tests"
